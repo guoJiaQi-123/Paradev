@@ -27,6 +27,18 @@ export function WorkspaceRowMenu({
 	children,
 }: WorkspaceRowMenuProps) {
 	const { t } = useLingui();
+	// Touch browsers (iOS Safari / iPadOS / Android Chrome): Radix ContextMenu.Trigger
+	// attaches pointer long-press listeners that interfere with tap-to-open rows
+	// on mobile web. Render children directly on touch-capable screens.
+	const isTouchDevice =
+		typeof window !== "undefined" &&
+		((typeof navigator !== "undefined" && navigator.maxTouchPoints > 0) ||
+			(typeof window.matchMedia === "function" &&
+				(window.matchMedia("(pointer: coarse)").matches ||
+					window.matchMedia("(any-pointer: coarse)").matches)));
+	if (isTouchDevice) {
+		return <>{children}</>;
+	}
 	const url = link
 		? new URL(appUrl(link.href), window.location.href).href
 		: null;

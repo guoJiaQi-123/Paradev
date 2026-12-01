@@ -32,9 +32,17 @@ function getAllowedOrigins(deploymentOrigin: string) {
 	];
 }
 
+function isDevLanOrigin(origin: string): boolean {
+	if (process.env.NODE_ENV !== "development") return false;
+	return /^http:\/\/(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+|198\.1[89]\.\d+\.\d+)(:\d+)?$/.test(
+		origin,
+	);
+}
+
 function getCorsHeaders(origin: string | null, deploymentOrigin: string) {
 	const allowedOrigins = getAllowedOrigins(deploymentOrigin);
-	const isAllowed = origin && allowedOrigins.includes(origin);
+	const isAllowed =
+		origin && (allowedOrigins.includes(origin) || isDevLanOrigin(origin));
 	return {
 		"Access-Control-Allow-Origin": isAllowed ? origin : "",
 		"Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS",

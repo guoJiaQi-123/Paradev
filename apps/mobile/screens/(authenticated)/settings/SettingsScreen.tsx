@@ -20,8 +20,10 @@ import { useReadableInset } from "@/hooks/useReadableInset";
 import { useSignOut } from "@/hooks/useSignOut";
 import { useTheme } from "@/hooks/useTheme";
 import { useSession } from "@/lib/auth/client";
+import { env } from "@/lib/env";
 import { useGithubConnection } from "@/lib/github-connection";
 import { openUrl } from "@/lib/open-url";
+import { promptAndSaveCustomServer } from "@/lib/prompt-server-config";
 import { apiClient } from "@/lib/trpc/client";
 import { useUpgrade } from "@/lib/upgrade";
 import { ListRow } from "@/screens/(authenticated)/components/ListRow";
@@ -420,6 +422,20 @@ export function SettingsScreen() {
 				</SettingsSection>
 
 				<SettingsSection label={t({ message: "More" })}>
+					{process.env.EXPO_PUBLIC_LAN_SAME_ORIGIN !== "1" && (
+						<ListRow
+							icon={
+								<Ionicons
+									name="server-outline"
+									size={20}
+									color={theme.mutedForeground}
+								/>
+							}
+							label="服务器地址"
+							subtitle={env.EXPO_PUBLIC_API_URL.replace(/^https?:\/\//, "")}
+							onPress={() => void promptAndSaveCustomServer()}
+						/>
+					)}
 					<ListRow
 						icon={
 							<Ionicons

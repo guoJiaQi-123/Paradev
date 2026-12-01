@@ -63,7 +63,12 @@ export function SignInScreen() {
 						className="w-4/5 max-w-sm"
 					/>
 				))}
-				{(__DEV__ || env.EXPO_PUBLIC_E2E === "1") && <DevSignInOptions />}
+				{(__DEV__ ||
+					env.EXPO_PUBLIC_E2E === "1" ||
+					process.env.EXPO_PUBLIC_LAN_SAME_ORIGIN === "1" ||
+					process.env.EXPO_PUBLIC_NO_APPLE_AUTH === "1") && (
+					<DevSignInOptions />
+				)}
 				<EmailSignInLink onError={setError} />
 			</View>
 

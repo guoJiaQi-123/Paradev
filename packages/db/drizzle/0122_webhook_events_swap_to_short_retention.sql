@@ -68,12 +68,29 @@ ALTER INDEX "ingest"."webhook_events_swap_provider_event_id_idx" RENAME TO "webh
 ALTER INDEX "ingest"."webhook_events_swap_provider_status_idx" RENAME TO "webhook_events_provider_status_idx";--> statement-breakpoint
 ALTER INDEX "ingest"."webhook_events_swap_received_at_idx" RENAME TO "webhook_events_received_at_idx";--> statement-breakpoint
 
--- Postgres names a not-null constraint after the table it was created on, so
--- without these the table keeps "_swap_" in six constraint names and stops
--- matching what a fresh CREATE TABLE from the schema builds.
-ALTER TABLE "ingest"."webhook_events" RENAME CONSTRAINT "webhook_events_swap_id_not_null" TO "webhook_events_id_not_null";--> statement-breakpoint
-ALTER TABLE "ingest"."webhook_events" RENAME CONSTRAINT "webhook_events_swap_provider_not_null" TO "webhook_events_provider_not_null";--> statement-breakpoint
-ALTER TABLE "ingest"."webhook_events" RENAME CONSTRAINT "webhook_events_swap_event_id_not_null" TO "webhook_events_event_id_not_null";--> statement-breakpoint
-ALTER TABLE "ingest"."webhook_events" RENAME CONSTRAINT "webhook_events_swap_status_not_null" TO "webhook_events_status_not_null";--> statement-breakpoint
-ALTER TABLE "ingest"."webhook_events" RENAME CONSTRAINT "webhook_events_swap_retry_count_not_null" TO "webhook_events_retry_count_not_null";--> statement-breakpoint
-ALTER TABLE "ingest"."webhook_events" RENAME CONSTRAINT "webhook_events_swap_received_at_not_null" TO "webhook_events_received_at_not_null";
+-- Postgres 18+ names a not-null constraint after the table it was created on;
+-- guard with pg_constraint lookup so Postgres 17 local dev stacks succeed too.
+DO $$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('webhook_events_swap_id_not_null', 'webhook_events_id_not_null'),
+      ('webhook_events_swap_provider_not_null', 'webhook_events_provider_not_null'),
+      ('webhook_events_swap_event_id_not_null', 'webhook_events_event_id_not_null'),
+      ('webhook_events_swap_status_not_null', 'webhook_events_status_not_null'),
+      ('webhook_events_swap_retry_count_not_null', 'webhook_events_retry_count_not_null'),
+      ('webhook_events_swap_received_at_not_null', 'webhook_events_received_at_not_null')
+    ) AS t(old_name, new_name)
+  LOOP
+    IF EXISTS (
+      SELECT 1 FROM pg_constraint c
+      JOIN pg_class rel ON rel.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = rel.relnamespace
+      WHERE n.nspname = 'ingest' AND rel.relname = 'webhook_events' AND c.conname = r.old_name
+    ) THEN
+      EXECUTE format('ALTER TABLE "ingest"."webhook_events" RENAME CONSTRAINT %I TO %I', r.old_name, r.new_name);
+    END IF;
+  END LOOP;
+END $$;

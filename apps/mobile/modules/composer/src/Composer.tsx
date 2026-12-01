@@ -24,6 +24,7 @@ import {
 	Text,
 	TextInput,
 	type TextInputInstance,
+	useWindowDimensions,
 	View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -120,6 +121,7 @@ export const Composer: ComposerComponent = forwardRef<
 	// Android keeps focus when Back lowers the keyboard; iOS collapses there.
 	const keyboardHeight = useKeyboardHeight(() => inputRef.current?.blur());
 	const insets = useSafeAreaInsets();
+	const { height: windowHeight } = useWindowDimensions();
 	const [anchorHeight, setAnchorHeight] = useState<number | null>(null);
 	const [stackHeight, setStackHeight] = useState<number | null>(null);
 	const [inputHeight, setInputHeight] = useState<number | null>(null);
@@ -193,12 +195,25 @@ export const Composer: ComposerComponent = forwardRef<
 		: COMPOSER_METRICS.editorLines;
 	// React Native reports the keyboard without the navigation bar under it.
 	const lift = keyboardHeight + insets.bottom;
+	// When collapsed on Web, don't stretch an absoluteFill full-screen box over
+	// the entire viewport: iOS Safari treats nested `pointer-events: none` /
+	// `> * { pointer-events: auto }` layers unpredictably and can swallow taps on
+	// the list underneath. Anchor only to the bottom strip unless expanded+dim.
+	const fillScreen = expanded && backdrop === "dim";
+	const availableHeight = fillScreen
+		? anchorHeight
+		: windowHeight > 0
+			? windowHeight - insets.top
+			: null;
 	const editorRoom =
 		expanded &&
-		anchorHeight !== null &&
+		availableHeight !== null &&
 		stackHeight !== null &&
 		inputHeight !== null
-			? anchorHeight - lift - COMPOSER_METRICS.gap - (stackHeight - inputHeight)
+			? availableHeight -
+				lift -
+				COMPOSER_METRICS.gap -
+				(stackHeight - inputHeight)
 			: null;
 	const editorHeight = editorHeightBounds({
 		lineHeight: COMPOSER_METRICS.lineHeight,
@@ -208,8 +223,11 @@ export const Composer: ComposerComponent = forwardRef<
 	});
 
 	return (
-		<View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-			{expanded && backdrop === "dim" ? (
+		<View
+			pointerEvents="box-none"
+			style={fillScreen ? StyleSheet.absoluteFill : styles.bottomOverlay}
+		>
+			{fillScreen ? (
 				<Pressable
 					accessible={false}
 					onPress={() => inputRef.current?.blur()}
@@ -219,7 +237,10 @@ export const Composer: ComposerComponent = forwardRef<
 			<View
 				pointerEvents="box-none"
 				onLayout={(event) => setAnchorHeight(event.nativeEvent.layout.height)}
-				style={[styles.anchor, { paddingBottom: lift }]}
+				style={[
+					fillScreen ? styles.anchor : styles.bottomAnchor,
+					{ paddingBottom: lift },
+				]}
 			>
 				{suggestions ? (
 					<View style={[styles.suggestions, clusterColumn]}>
@@ -550,6 +571,16 @@ function CollapsedThumbs({
 
 const styles = StyleSheet.create({
 	scrim: { backgroundColor: COMPOSER_COLORS.scrim },
+	bottomOverlay: {
+		position: "absolute",
+		left: 0,
+		right: 0,
+		bottom: 0,
+	},
+	bottomAnchor: {
+		justifyContent: "flex-end",
+		paddingTop: COMPOSER_METRICS.gap,
+	},
 	anchor: {
 		flex: 1,
 		justifyContent: "flex-end",

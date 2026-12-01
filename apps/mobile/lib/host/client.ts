@@ -11,10 +11,43 @@ import { apiClient } from "@/lib/trpc/client";
 // is unreachable. Sync getter so the URL builders that depend on it stay sync.
 let relayOverride: string | null = null;
 
+function isLoopbackUrl(raw: string): boolean {
+	try {
+		const h = new URL(raw).hostname.toLowerCase();
+		return (
+			h === "localhost" || h === "127.0.0.1" || h === "::1" || h === "[::1]"
+		);
+	} catch {
+		return false;
+	}
+}
+
 export async function primeRelayUrl(): Promise<void> {
+	// In LAN same-origin web mode, relay traffic is proxied at `<origin>/relay`;
+	// never let the API override it with `http://localhost:3013`, which a phone cannot reach.
+	if (
+		process.env.EXPO_PUBLIC_LAN_SAME_ORIGIN === "1" &&
+		typeof window !== "undefined" &&
+		window.location?.origin
+	) {
+		relayOverride = `${window.location.origin}/relay`;
+		return;
+	}
 	try {
 		const endpoint = await apiClient.host.relayEndpoint.query();
-		if (endpoint?.url) relayOverride = endpoint.url.replace(/\/$/, "");
+		if (endpoint?.url) {
+			const candidate = endpoint.url.replace(/\/$/, "");
+			// When a physical device is configured with a non-loopback LAN relay URL,
+			// never overwrite it with a `localhost`/`127.0.0.1` URL from the dev API.
+			if (
+				isLoopbackUrl(candidate) &&
+				env.EXPO_PUBLIC_RELAY_URL &&
+				!isLoopbackUrl(env.EXPO_PUBLIC_RELAY_URL)
+			) {
+				return;
+			}
+			relayOverride = candidate;
+		}
 	} catch {
 		// Keep the env fallback.
 	}

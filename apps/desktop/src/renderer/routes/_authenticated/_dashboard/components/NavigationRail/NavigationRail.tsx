@@ -5,9 +5,12 @@ import { ParadevAnywhereButton } from "renderer/routes/_authenticated/_dashboard
 import { RailButton } from "renderer/routes/_authenticated/_dashboard/components/RailButton";
 import { OrganizationDropdown } from "renderer/routes/_authenticated/_dashboard/components/TopBar/components/OrganizationDropdown";
 import { useDashboardNavigation } from "renderer/routes/_authenticated/_dashboard/hooks/useDashboardNavigation";
+import { CustomWebAppRailButtons } from "./components/CustomWebAppRailButtons";
+import { LanRemoteRailButton } from "./components/LanRemoteRailButton";
 import { PinnableRailButton } from "./components/PinnableRailButton";
 import { RailMoreMenu } from "./components/RailMoreMenu";
 import { RailUsage } from "./components/RailUsage";
+import { ResourceQuotaRailButton } from "./components/ResourceQuotaRailButton";
 import { useRailDestinations } from "./hooks/useRailDestinations";
 
 export const NAVIGATION_RAIL_WIDTH = 52;
@@ -35,6 +38,7 @@ export function NavigationRail() {
 				.map((destination) => (
 					<PinnableRailButton key={destination.id} destination={destination} />
 				))}
+			<CustomWebAppRailButtons />
 			<RailMoreMenu
 				destinations={destinations}
 				isActive={
@@ -43,6 +47,8 @@ export function NavigationRail() {
 				}
 			/>
 			<div className="mt-auto flex flex-col items-center gap-1.5">
+				<LanRemoteRailButton />
+				<ResourceQuotaRailButton />
 				<RailUsage />
 				<ParadevAnywhereButton variant="rail" />
 				<UpdatesPill isCollapsed />

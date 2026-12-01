@@ -18,6 +18,7 @@ trap 'exit 0' INT TERM
 cd "$REALTIME_DIR"
 while true; do
   CI=1 WRANGLER_SEND_METRICS=false node_modules/.bin/wrangler dev --local \
+    --ip 0.0.0.0 \
     --port "$REALTIME_PORT" \
     --var "NEXT_PUBLIC_API_URL:$NEXT_PUBLIC_API_URL" \
     --var "NUDGE_SECRET:$REALTIME_NUDGE_SECRET" \

@@ -1,1 +1,1 @@
-export { AppStoreQr } from "./AppStoreQr";
+export { AppStoreQr, QrCodeSvg } from "./AppStoreQr";

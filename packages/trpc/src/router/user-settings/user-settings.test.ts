@@ -36,18 +36,18 @@ const caller = createCallerFactory(
 );
 
 describe("userSettings", () => {
-	test("an account without a row has Chat off, and update stores only what it was given", async () => {
+	test("an account without a row has Chat on by default, and update stores only what it was given", async () => {
 		expect(await caller.userSettings.get()).toEqual({
-			experimentalChat: false,
+			experimentalChat: true,
 		});
 
 		expect(
-			await caller.userSettings.update({ experimentalChat: true }),
-		).toEqual({ experimentalChat: true });
+			await caller.userSettings.update({ experimentalChat: false }),
+		).toEqual({ experimentalChat: false });
 		expect(upserts).toEqual([
 			{
-				values: { experimentalChat: true, userId: "user-1" },
-				set: { experimentalChat: true },
+				values: { experimentalChat: false, userId: "user-1" },
+				set: { experimentalChat: false },
 			},
 		]);
 

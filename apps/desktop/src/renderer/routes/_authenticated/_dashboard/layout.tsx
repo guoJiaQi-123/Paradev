@@ -22,14 +22,17 @@ import { useAutomationFailuresStore } from "renderer/stores/automation-failures"
 import { useDeleteWorkspaceIntent } from "renderer/stores/delete-workspace-intent";
 import { usePortsDisplayMode } from "renderer/stores/inline-workspace-ports";
 import { useNotificationStore } from "renderer/stores/notifications";
+import { useResourceQuotaStore } from "renderer/stores/resource-quota";
 import { useSidebarSectionsCollapseStore } from "renderer/stores/sidebar-sections-collapse";
 import { syncPersistedStoreAcrossWindows } from "renderer/stores/syncPersistedStoreAcrossWindows";
+import { useWebAppsStore } from "renderer/stores/web-apps";
 import { useWorkspaceSidebarStore } from "renderer/stores/workspace-sidebar-state";
 import { ContentBoundary } from "../components/ContentBoundary";
 import { AddRepositoryModals } from "./components/AddRepositoryModals";
 import { ChatTabs } from "./components/ChatTabs";
 import { ContentCard } from "./components/ContentCard";
 import { NavigationRail } from "./components/NavigationRail";
+import { useRailPinsStore } from "./components/NavigationRail/stores/railPinsStore";
 import { RemotePortForwarder } from "./components/RemotePortForwarder";
 import { RestoreCloudWorkspaceMount } from "./components/RestoreCloudWorkspaceMount";
 import { SaveAsEnvironmentMount } from "./components/SaveAsEnvironmentMount";
@@ -66,6 +69,23 @@ function DashboardLayout() {
 			useAutomationFailuresStore,
 		);
 		const stopChatTabsSync = syncPersistedStoreAcrossWindows(useChatTabsStore);
+		const stopRailPinsSync = syncPersistedStoreAcrossWindows(useRailPinsStore);
+		const stopWebAppsSync = syncPersistedStoreAcrossWindows(useWebAppsStore);
+		let prevCustomAppIds = new Set(
+			useWebAppsStore.getState().customApps.map((app) => app.id),
+		);
+		const stopWebAppGuestCleanup = useWebAppsStore.subscribe((state) => {
+			const nextIds = new Set(state.customApps.map((app) => app.id));
+			for (const oldId of prevCustomAppIds) {
+				if (!nextIds.has(oldId)) {
+					browserRuntimeRegistry.destroy(`rail-webapp:${oldId}`);
+				}
+			}
+			prevCustomAppIds = nextIds;
+		});
+		const stopResourceQuotaSync = syncPersistedStoreAcrossWindows(
+			useResourceQuotaStore,
+		);
 
 		return () => {
 			stopWorkspaceSidebarSync();
@@ -74,6 +94,10 @@ function DashboardLayout() {
 			stopCloudSidebarSync();
 			stopAutomationFailuresSync();
 			stopChatTabsSync();
+			stopRailPinsSync();
+			stopWebAppsSync();
+			stopWebAppGuestCleanup();
+			stopResourceQuotaSync();
 		};
 	}, []);
 	// Get current workspace from route to pre-select project in new workspace modal

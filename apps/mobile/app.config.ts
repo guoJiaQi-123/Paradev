@@ -15,7 +15,8 @@ import { withSceneLifecycle } from "./config-plugins/withSceneLifecycle";
 if (process.env.MOBILE_EAS_BUILD !== "1") {
 	config({
 		path: path.resolve(__dirname, "../../.env"),
-		override: true,
+		// Preserve caller-supplied EXPO_PUBLIC_* LAN URLs during MOBILE_LOCAL_IOS builds.
+		override: process.env.MOBILE_LOCAL_IOS !== "1",
 		quiet: true,
 	});
 }
@@ -45,6 +46,10 @@ const appLinkIntentFilters = appLinksHosts.length > 0 && [
 ];
 
 const webBaseUrl = process.env.MOBILE_WEB_BASE_URL;
+const localIosPersonal = process.env.MOBILE_LOCAL_IOS === "1";
+const localIosBundleId =
+	process.env.MOBILE_LOCAL_IOS_BUNDLE_ID || "local.paradev.mobile";
+const localIosTeamId = process.env.MOBILE_LOCAL_IOS_TEAM_ID;
 
 const SIGNED_BUILD_PROFILES = ["preview", "production"];
 const signedUpdates = process.env.MOBILE_SIGNED_UPDATES === "1";
@@ -80,18 +85,38 @@ export default ({ config }: ConfigContext) => ({
 	},
 	ios: {
 		supportsTablet: true,
-		appleTeamId: IOS_APP.TEAM_ID,
-		// Shared with the AgentActivity widget extension: the Live Activity
-		// sandbox has no network, so project icons are cached here by the app
-		// and read back by the extension from disk.
-		entitlements: {
-			"com.apple.security.application-groups": ["group.sh.superset.mobile"],
-		},
-		bundleIdentifier: IOS_APP.BUNDLE_ID,
-		...(associatedDomains && { associatedDomains }),
-		usesAppleSignIn: true,
+		...(localIosPersonal
+			? {
+					...(localIosTeamId ? { appleTeamId: localIosTeamId } : {}),
+					bundleIdentifier: localIosBundleId,
+					usesAppleSignIn: false,
+				}
+			: {
+					appleTeamId: IOS_APP.TEAM_ID,
+					// Shared with the AgentActivity widget extension: the Live Activity
+					// sandbox has no network, so project icons are cached here by the app
+					// and read back by the extension from disk.
+					entitlements: {
+						"com.apple.security.application-groups": [
+							"group.sh.superset.mobile",
+						],
+					},
+					bundleIdentifier: IOS_APP.BUNDLE_ID,
+					...(associatedDomains && { associatedDomains }),
+					usesAppleSignIn: true,
+				}),
 		infoPlist: {
 			CFBundleDisplayName: BRAND.NAME,
+			...(localIosPersonal
+				? {
+						NSAppTransportSecurity: {
+							NSAllowsLocalNetworking: true,
+							NSAllowsArbitraryLoads: true,
+						},
+						NSLocalNetworkUsageDescription:
+							"Paradev connects to your Mac on the local network.",
+					}
+				: {}),
 			"UISupportedInterfaceOrientations~ipad": [
 				"UIInterfaceOrientationPortrait",
 				"UIInterfaceOrientationPortraitUpsideDown",
@@ -99,7 +124,7 @@ export default ({ config }: ConfigContext) => ({
 				"UIInterfaceOrientationLandscapeRight",
 			],
 			ITSAppUsesNonExemptEncryption: false,
-			NSSupportsLiveActivities: true,
+			...(localIosPersonal ? {} : { NSSupportsLiveActivities: true }),
 			// Voice mode keeps its WebRTC call up with the phone locked.
 			UIBackgroundModes: ["audio"],
 			// Dictation is native now (`modules/composer`), so no config plugin
@@ -133,7 +158,7 @@ export default ({ config }: ConfigContext) => ({
 		// iOS 27 SDK: an app without the UIScene life cycle traps on launch.
 		withSceneLifecycle,
 		[withAndroidLabel, { label: BRAND.NAME }],
-		"@bacons/apple-targets",
+		...(!localIosPersonal ? ["@bacons/apple-targets"] : []),
 		"expo-router",
 		[
 			// The mark on the app background, held until Home has content — see
@@ -171,7 +196,7 @@ export default ({ config }: ConfigContext) => ({
 				},
 			},
 		],
-		"expo-apple-authentication",
+		...(!localIosPersonal ? ["expo-apple-authentication"] : []),
 		[
 			"expo-image-picker",
 			{

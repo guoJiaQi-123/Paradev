@@ -149,7 +149,25 @@ export const auth = betterAuth({
 		"superset://",
 		"https://appleid.apple.com",
 		...(process.env.NODE_ENV === "development"
-			? ["exp://", "exp://**", "exp://192.168.*.*:*/**"]
+			? [
+					"exp://",
+					"exp://**",
+					"exp://192.168.*.*:*/**",
+					"http://10.*.*.*:*",
+					"http://192.168.*.*:*",
+					"http://198.18.*.*:*",
+					"http://198.19.*.*:*",
+					"http://localhost:*",
+					"http://127.0.0.1:*",
+					...(() => {
+						const reqOrigin = request?.headers.get("origin") ?? "";
+						return /^http:\/\/(100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+)(:\d+)?$/.test(
+							reqOrigin,
+						)
+							? [reqOrigin]
+							: [];
+					})(),
+				]
 			: []),
 	],
 	session: {

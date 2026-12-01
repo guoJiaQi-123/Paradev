@@ -1,4 +1,5 @@
 import "react-native-get-random-values"; // MUST BE FIRST IMPORT
+import "@/lib/crypto-polyfill";
 // Before anything can render a plural — Hermes ships a partial Intl.
 import "@/lib/intl-polyfills";
 import "../global.css";

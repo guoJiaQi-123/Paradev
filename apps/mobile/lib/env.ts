@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { getSavedServerEndpoints } from "./server-config";
 
 const envSchema = z.object({
 	NODE_ENV: z
@@ -23,12 +24,34 @@ const envSchema = z.object({
 	EXPO_PUBLIC_DEV_ONE_TIME_TOKEN: z.string().optional(),
 });
 
+const browserOrigin =
+	typeof window !== "undefined" && window.location?.origin
+		? window.location.origin
+		: undefined;
+
+const savedServer =
+	process.env.EXPO_PUBLIC_LAN_SAME_ORIGIN === "1"
+		? null
+		: getSavedServerEndpoints();
+
 const rawEnv: Record<string, string | undefined> = {
 	NODE_ENV: process.env.NODE_ENV,
-	EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
-	EXPO_PUBLIC_RELAY_URL: process.env.EXPO_PUBLIC_RELAY_URL,
-	EXPO_PUBLIC_REALTIME_URL: process.env.EXPO_PUBLIC_REALTIME_URL,
-	EXPO_PUBLIC_WEB_URL: process.env.EXPO_PUBLIC_WEB_URL,
+	EXPO_PUBLIC_API_URL:
+		process.env.EXPO_PUBLIC_LAN_SAME_ORIGIN === "1" && browserOrigin
+			? browserOrigin
+			: (savedServer?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL),
+	EXPO_PUBLIC_RELAY_URL:
+		process.env.EXPO_PUBLIC_LAN_SAME_ORIGIN === "1" && browserOrigin
+			? `${browserOrigin}/relay`
+			: (savedServer?.relayUrl ?? process.env.EXPO_PUBLIC_RELAY_URL),
+	EXPO_PUBLIC_REALTIME_URL:
+		process.env.EXPO_PUBLIC_LAN_SAME_ORIGIN === "1" && browserOrigin
+			? `${browserOrigin}/realtime`
+			: (savedServer?.realtimeUrl ?? process.env.EXPO_PUBLIC_REALTIME_URL),
+	EXPO_PUBLIC_WEB_URL:
+		process.env.EXPO_PUBLIC_LAN_SAME_ORIGIN === "1" && browserOrigin
+			? browserOrigin
+			: (savedServer?.webUrl ?? process.env.EXPO_PUBLIC_WEB_URL),
 	EXPO_PUBLIC_POSTHOG_KEY: process.env.EXPO_PUBLIC_POSTHOG_KEY,
 	EXPO_PUBLIC_POSTHOG_HOST: process.env.EXPO_PUBLIC_POSTHOG_HOST,
 	EXPO_PUBLIC_SENTRY_DSN_MOBILE: process.env.EXPO_PUBLIC_SENTRY_DSN_MOBILE,

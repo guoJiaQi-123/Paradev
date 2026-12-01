@@ -36,6 +36,7 @@ import {
 	loadToken,
 	parseAuthDeepLink,
 } from "lib/trpc/routers/auth/utils/auth-functions";
+import { stopSpawnedLocalWebApps } from "lib/trpc/routers/local-web-apps";
 import { applyShellEnvToProcess } from "lib/trpc/routers/utils/shell-env";
 import { env as mainEnv } from "main/env.main";
 import {
@@ -87,6 +88,7 @@ import { resolveAppLocale } from "./lib/language";
 import { localDb } from "./lib/local-db";
 import { requestLocalNetworkAccess } from "./lib/local-network-permission";
 import { menuEmitter } from "./lib/menu-events";
+import { getLanRemoteServer } from "./lib/lan-remote/lan-remote-server";
 import { allowRendererToReachDeviceHub } from "./lib/mobile-hub-origin";
 import {
 	adoptDesktopInstalls,
@@ -402,6 +404,10 @@ app.on("before-quit", async (event) => {
 	// Local port-forward listeners hold no state worth draining; drop them so
 	// nothing keeps 127.0.0.1:<port> bound after the app is gone.
 	portForwardManager.stopAll();
+	void getLanRemoteServer().stop();
+	if (forceFullCleanup || isDev) {
+		stopSpawnedLocalWebApps();
+	}
 	// Snapshot all open windows (bounds + org) before they close, so relaunch
 	// restores them. markAppQuitting() stops per-window close handlers from
 	// shrinking the set as windows close one-by-one.

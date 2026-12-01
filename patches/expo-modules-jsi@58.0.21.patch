@@ -1,0 +1,61 @@
+diff --git a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptFunction.swift b/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptFunction.swift
+--- a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptFunction.swift
++++ b/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptFunction.swift
+@@ -178,22 +178,22 @@
+     // passed to the standard library checks the current executor on every call.
+     try withUnsafeTemporaryAllocation(of: facebook.jsi.Value.self, capacity: argumentCount + 1) { storage in
+       // The isolated closures below run synchronously on this thread.
+-      nonisolated(unsafe) let arguments = storage.baseAddress!
+-      nonisolated(unsafe) let result = arguments + argumentCount
++      let arguments = UncheckedSendable(storage.baseAddress!)
++      let result = UncheckedSendable(arguments.value + argumentCount)
+       for index in 0...argumentCount {
+-        expo.emplaceUndefined(arguments + index)
++        expo.emplaceUndefined(arguments.value + index)
+       }
+       defer {
+-        expo.destroyValues(arguments, argumentCount + 1)
++        expo.destroyValues(arguments.value, argumentCount + 1)
+       }
+       try JavaScriptActor.assumeIsolated {
+-        try emplacing(JavaScriptValuesBuffer(runtime, start: arguments, count: argumentCount), runtime)
++        try emplacing(JavaScriptValuesBuffer(runtime, start: arguments.value, count: argumentCount), runtime)
+       }
+       try throwCppErrorUnlessSucceeded(
+-        expo.callFunctionInto(runtime.pointee, pointee, arguments, argumentCount, result)
++        expo.callFunctionInto(runtime.pointee, pointee, arguments.value, argumentCount, result.value)
+       )
+       try JavaScriptActor.assumeIsolated {
+-        try withResult(JavaScriptUnownedValue(runtime.pointee, result), runtime)
++        try withResult(JavaScriptUnownedValue(runtime.pointee, result.value), runtime)
+       }
+     }
+   }
+diff --git a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift b/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift
+--- a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift
++++ b/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift
+@@ -934,19 +934,19 @@
+ ) rethrows {
+   try withUnsafeTemporaryAllocation(of: facebook.jsi.Value.self, capacity: 1) { buffer in
+     // The isolated closure below runs synchronously on this thread.
+-    nonisolated(unsafe) let slot = buffer.baseAddress!
+-    expo.emplaceUndefined(slot)
++    let slot = UncheckedSendable(buffer.baseAddress!)
++    expo.emplaceUndefined(slot.value)
+     defer {
+-      expo.destroyValues(slot, 1)
++      expo.destroyValues(slot.value, 1)
+     }
+     // The runtime can't be deallocated during a call on its JavaScript thread, so it's borrowed without
+     // a retain.
+     try runtime._withUnsafeGuaranteedRef { runtime in
+       try JavaScriptActor.assumeIsolated {
+-        try encode(JavaScriptValue.Slot(slot), runtime)
++        try encode(JavaScriptValue.Slot(slot.value), runtime)
+       }
+     }
+-    body(slot.pointee)
++    body(slot.value.pointee)
+   }
+ }
+

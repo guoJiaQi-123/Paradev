@@ -13,6 +13,8 @@ import { createExternalRouter } from "./external";
 import { createGithubStarRouter } from "./github-star";
 import { createHostServiceCoordinatorRouter } from "./host-service-coordinator";
 import { createKeyboardLayoutRouter } from "./keyboardLayout";
+import { createLanRemoteRouter } from "./lan-remote";
+import { createLocalWebAppsRouter } from "./local-web-apps";
 import { createMenuRouter } from "./menu";
 import { createMigrationRouter } from "./migration";
 import { createNotificationsRouter } from "./notifications";
@@ -21,6 +23,7 @@ import { createPermissionsRouter } from "./permissions";
 import { createPluginsRouter } from "./plugins";
 import { createPortForwardsRouter } from "./port-forwards";
 import { createResourceMetricsRouter } from "./resource-metrics";
+import { createResourceQuotaRouter } from "./resource-quota";
 import { createRingtoneRouter } from "./ringtone";
 import { createScreenshotsRouter } from "./screenshots";
 import { createSettingsRouter } from "./settings";
@@ -49,6 +52,8 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		plugins: createPluginsRouter(),
 		portForwards: createPortForwardsRouter(),
 		resourceMetrics: createResourceMetricsRouter(),
+		resourceQuota: createResourceQuotaRouter(),
+		localWebApps: createLocalWebAppsRouter(),
 		menu: createMenuRouter(),
 		external: createExternalRouter(),
 		githubStar: createGithubStarRouter(),
@@ -60,6 +65,7 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		ringtone: createRingtoneRouter(getWindow),
 		hostServiceCoordinator: createHostServiceCoordinatorRouter(),
 		keyboardLayout: createKeyboardLayoutRouter(),
+		lanRemote: createLanRemoteRouter(),
 		migration: createMigrationRouter(),
 	});
 };

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef, useSyncExternalStore } from "react";
+import { pointerPassthrough } from "renderer/lib/pointer-passthrough";
 import { SidebarSlide } from "renderer/routes/_authenticated/_dashboard/components/SidebarSlide";
 import { ResizablePanel } from "renderer/screens/main/components/ResizablePanel";
 import {
@@ -50,10 +51,23 @@ export function WorkspaceSidebarPanel({
 		if (slides) closeFocusedMenu();
 	}, [slides, isCollapsed]);
 
+	useEffect(() => {
+		const clearPassthrough = () =>
+			pointerPassthrough.set("workspace-sidebar-resize", false);
+		window.addEventListener("blur", clearPassthrough);
+		return () => {
+			window.removeEventListener("blur", clearPassthrough);
+			clearPassthrough();
+		};
+	}, []);
+
 	const renderPanel = (shownWidth: number) => (
 		<ResizablePanel
 			width={shownWidth}
 			onWidthChange={(next) => setWidth(Math.min(next, maxWidth))}
+			onResizingChange={(active) =>
+				pointerPassthrough.set("workspace-sidebar-resize", active)
+			}
 			minWidth={collapsedWidth}
 			maxWidth={maxWidth}
 			handleSide="right"

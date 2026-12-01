@@ -91,9 +91,17 @@ export function isAgentPresetEnabled(
 	return flag === undefined || activeFeatureFlags.includes(flag);
 }
 
+/**
+ * Only seed the core trio (Claude, Codex, Pi) by default so new or reset
+ * profiles stay clean; other built-in presets remain available via getPresetById / add.
+ */
+const DEFAULT_SEED_PRESET_IDS = new Set(["claude", "codex", "pi"]);
+
 export function getDefaultSeedPresets(): HostAgentPreset[] {
 	return HOST_AGENT_PRESETS.filter(
-		(preset) => !AGENT_PRESET_FEATURE_FLAGS.has(preset.presetId),
+		(preset) =>
+			DEFAULT_SEED_PRESET_IDS.has(preset.presetId) &&
+			!AGENT_PRESET_FEATURE_FLAGS.has(preset.presetId),
 	).map(clonePreset);
 }
 

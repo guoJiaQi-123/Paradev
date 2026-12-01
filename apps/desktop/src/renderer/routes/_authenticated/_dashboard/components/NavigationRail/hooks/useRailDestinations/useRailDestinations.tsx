@@ -3,7 +3,14 @@ import { FEATURE_FLAGS } from "@superset/shared/constants";
 import { useFeatureFlagEnabled } from "posthog-js/react";
 import type { ComponentType } from "react";
 import { PiChatsCircle, PiClockClockwise } from "react-icons/pi";
-import { TbGitPullRequest, TbNote, TbStack2 } from "react-icons/tb";
+import {
+	TbFeather,
+	TbGauge,
+	TbGitPullRequest,
+	TbHistory,
+	TbNote,
+	TbStack2,
+} from "react-icons/tb";
 import { VscExtensions } from "react-icons/vsc";
 import { env } from "renderer/env.renderer";
 import type { useDashboardNavigation } from "renderer/routes/_authenticated/_dashboard/hooks/useDashboardNavigation";
@@ -77,6 +84,27 @@ export function useRailDestinations(
 			isActive: navigation.isPluginsOpen,
 			onClick: navigation.openPlugins,
 			isAvailable: isPluginsEnabled,
+		},
+		{
+			id: "quota",
+			label: "资源额度",
+			icon: TbGauge,
+			isActive: navigation.isQuotaOpen,
+			onClick: navigation.openQuota,
+		},
+		{
+			id: "magpie",
+			label: "Magpie",
+			icon: TbFeather,
+			isActive: navigation.isMagpieOpen,
+			onClick: navigation.openMagpie,
+		},
+		{
+			id: "history",
+			label: "History Viewer",
+			icon: TbHistory,
+			isActive: navigation.isHistoryOpen,
+			onClick: navigation.openHistory,
 		},
 		{
 			id: "automations",

@@ -114,5 +114,14 @@ export function useDashboardNavigation() {
 
 		isPluginsOpen: !!matchRoute({ to: "/plugins", fuzzy: true }),
 		openPlugins: () => navigate({ to: "/plugins" }),
+
+		isQuotaOpen: !!matchRoute({ to: "/quota", fuzzy: true }),
+		openQuota: () => navigate({ to: "/quota" }),
+
+		isMagpieOpen: !!matchRoute({ to: "/magpie", fuzzy: true }),
+		openMagpie: () => navigate({ to: "/magpie" }),
+
+		isHistoryOpen: !!matchRoute({ to: "/history", fuzzy: true }),
+		openHistory: () => navigate({ to: "/history" }),
 	};
 }

@@ -6,7 +6,7 @@ export interface UserSettings {
 	experimentalChat: boolean;
 }
 
-export const DEFAULT_USER_SETTINGS: UserSettings = { experimentalChat: false };
+export const DEFAULT_USER_SETTINGS: UserSettings = { experimentalChat: true };
 
 export async function loadUserSettings(userId: string): Promise<UserSettings> {
 	const row = await db.query.userSettings.findFirst({

@@ -89,13 +89,31 @@ ALTER INDEX "automation_events_swap_resource_idx" RENAME TO "automation_events_r
 ALTER INDEX "automation_events_swap_received_at_idx" RENAME TO "automation_events_received_at_idx";--> statement-breakpoint
 ALTER TABLE "automation_events" RENAME CONSTRAINT "automation_events_swap_dedup_unique" TO "automation_events_dedup_unique";--> statement-breakpoint
 ALTER TABLE "automation_events" RENAME CONSTRAINT "automation_events_swap_organization_id_organizations_id_fk" TO "automation_events_organization_id_organizations_id_fk";--> statement-breakpoint
-ALTER TABLE "automation_events" RENAME CONSTRAINT "automation_events_swap_id_not_null" TO "automation_events_id_not_null";--> statement-breakpoint
-ALTER TABLE "automation_events" RENAME CONSTRAINT "automation_events_swap_organization_id_not_null" TO "automation_events_organization_id_not_null";--> statement-breakpoint
-ALTER TABLE "automation_events" RENAME CONSTRAINT "automation_events_swap_provider_not_null" TO "automation_events_provider_not_null";--> statement-breakpoint
-ALTER TABLE "automation_events" RENAME CONSTRAINT "automation_events_swap_event_type_not_null" TO "automation_events_event_type_not_null";--> statement-breakpoint
-ALTER TABLE "automation_events" RENAME CONSTRAINT "automation_events_swap_external_event_id_not_null" TO "automation_events_external_event_id_not_null";--> statement-breakpoint
-ALTER TABLE "automation_events" RENAME CONSTRAINT "automation_events_swap_title_not_null" TO "automation_events_title_not_null";--> statement-breakpoint
-ALTER TABLE "automation_events" RENAME CONSTRAINT "automation_events_swap_received_at_not_null" TO "automation_events_received_at_not_null";--> statement-breakpoint
+DO $$
+DECLARE
+  r record;
+BEGIN
+  FOR r IN
+    SELECT * FROM (VALUES
+      ('automation_events_swap_id_not_null', 'automation_events_id_not_null'),
+      ('automation_events_swap_organization_id_not_null', 'automation_events_organization_id_not_null'),
+      ('automation_events_swap_provider_not_null', 'automation_events_provider_not_null'),
+      ('automation_events_swap_event_type_not_null', 'automation_events_event_type_not_null'),
+      ('automation_events_swap_external_event_id_not_null', 'automation_events_external_event_id_not_null'),
+      ('automation_events_swap_title_not_null', 'automation_events_title_not_null'),
+      ('automation_events_swap_received_at_not_null', 'automation_events_received_at_not_null')
+    ) AS t(old_name, new_name)
+  LOOP
+    IF EXISTS (
+      SELECT 1 FROM pg_constraint c
+      JOIN pg_class rel ON rel.oid = c.conrelid
+      JOIN pg_namespace n ON n.oid = rel.relnamespace
+      WHERE n.nspname = 'public' AND rel.relname = 'automation_events' AND c.conname = r.old_name
+    ) THEN
+      EXECUTE format('ALTER TABLE "automation_events" RENAME CONSTRAINT %I TO %I', r.old_name, r.new_name);
+    END IF;
+  END LOOP;
+END $$;--> statement-breakpoint
 
 -- What ON DELETE SET NULL would have done for the rows that were not carried.
 UPDATE "automation_runs" SET "event_id" = NULL WHERE "event_id" IS NOT NULL AND NOT EXISTS (SELECT 1 FROM "automation_events" e WHERE e."id" = "automation_runs"."event_id");--> statement-breakpoint

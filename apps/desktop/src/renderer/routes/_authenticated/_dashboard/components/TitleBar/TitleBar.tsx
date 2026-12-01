@@ -26,6 +26,7 @@ import {
 	WindowControlsInset,
 } from "../WindowControlsInset";
 import { NewWorkspaceButton } from "./components/NewWorkspaceButton";
+import { QuotaTitleBarPills } from "./components/QuotaTitleBarPills";
 import { WorkspaceSwitcherButton } from "./components/WorkspaceSwitcherButton";
 import { shellFrameColor } from "./utils/shellFrameColor";
 
@@ -129,6 +130,7 @@ export function TitleBar() {
 						{isListPanelCollapsed && <WorkspaceSwitcherButton />}
 						{isListPanelCollapsed && <NewWorkspaceButton />}
 						<PortsDropdown align="start" />
+						<QuotaTitleBarPills />
 						<OfflineBadge />
 					</ZoomStable>
 				</div>

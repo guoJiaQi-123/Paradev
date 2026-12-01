@@ -105,11 +105,10 @@ describe("agentConfigsRouter", () => {
 			const claude = result.find((row) => row.presetId === "claude");
 			expect(claude?.resumeArgs).toEqual(["--resume"]);
 
-			const amp = result.find((row) => row.presetId === "amp");
-			expect(amp?.resumeArgs).toEqual(["threads", "continue"]);
-
 			const codex = result.find((row) => row.presetId === "codex");
 			expect(codex?.resumeArgs).toEqual(["resume"]);
+
+			expect(getPresetById("amp")?.resumeArgs).toEqual(["threads", "continue"]);
 		});
 
 		it("seeds native fork args for every harness whose CLI has them", async () => {
@@ -126,46 +125,38 @@ describe("agentConfigsRouter", () => {
 			const codex = result.find((row) => row.presetId === "codex");
 			expect(codex?.forkArgs).toEqual(["fork", "{sessionId}"]);
 
-			// Each of these mirrors the harness's own documented syntax, checked
-			// against the installed binaries: the flags are accepted and only the
-			// session id is rejected.
-			const opencode = result.find((row) => row.presetId === "opencode");
-			expect(opencode?.forkArgs).toEqual([
+			const pi = result.find((row) => row.presetId === "pi");
+			expect(pi?.forkArgs).toEqual(["--fork", "{sessionId}"]);
+
+			// Non-seeded presets still carry their documented fork syntax via getPresetById.
+			expect(getPresetById("opencode")?.forkArgs).toEqual([
 				"--session",
 				"{sessionId}",
 				"--fork",
 			]);
-
-			const pi = result.find((row) => row.presetId === "pi");
-			expect(pi?.forkArgs).toEqual(["--fork", "{sessionId}"]);
-
-			const grok = result.find((row) => row.presetId === "grok");
-			expect(grok?.forkArgs).toEqual([
+			expect(getPresetById("grok")?.forkArgs).toEqual([
 				"--resume",
 				"{sessionId}",
 				"--fork-session",
 			]);
-
-			const droid = result.find((row) => row.presetId === "droid");
-			expect(droid?.forkArgs).toEqual(["--fork", "{sessionId}"]);
-
-			// No fork in their CLIs, so the menu item stays disabled rather than
-			// launching something that quietly starts fresh.
+			expect(getPresetById("droid")?.forkArgs).toEqual([
+				"--fork",
+				"{sessionId}",
+			]);
 			for (const presetId of ["amp", "gemini", "copilot", "cursor-agent"]) {
-				const row = result.find((item) => item.presetId === presetId);
-				expect(row?.forkArgs).toEqual([]);
+				expect(getPresetById(presetId)?.forkArgs).toEqual([]);
 			}
 		});
 
 		it("backfills fork args onto an install seeded before the preset had them", async () => {
 			const { caller, db } = createCallerWithDb();
-			const seeded = await caller.list();
-			const opencode = seeded.find((row) => row.presetId === "opencode");
+			await caller.list();
+			const opencode = await caller.add(presetBody("opencode"));
 			// Simulate the pre-existing install: the row was seeded when the
 			// preset had no fork support.
 			db.update(schema.hostAgentConfigs)
 				.set({ forkArgsJson: "[]" })
-				.where(eq(schema.hostAgentConfigs.id, opencode?.id ?? ""))
+				.where(eq(schema.hostAgentConfigs.id, opencode.id))
 				.run();
 
 			const after = await caller.list();
@@ -176,13 +167,13 @@ describe("agentConfigsRouter", () => {
 
 		it("leaves a customised agent's fork args alone", async () => {
 			const { caller, db } = createCallerWithDb();
-			const seeded = await caller.list();
-			const opencode = seeded.find((row) => row.presetId === "opencode");
+			await caller.list();
+			const opencode = await caller.add(presetBody("opencode"));
 			// Cleared fork args on a row whose launch command the user edited:
 			// their row, their settings.
 			db.update(schema.hostAgentConfigs)
 				.set({ forkArgsJson: "[]", command: "opencode --my-flag" })
-				.where(eq(schema.hostAgentConfigs.id, opencode?.id ?? ""))
+				.where(eq(schema.hostAgentConfigs.id, opencode.id))
 				.run();
 
 			const after = await caller.list();
@@ -193,16 +184,16 @@ describe("agentConfigsRouter", () => {
 
 		it("keeps Antigravity's earlier launch args once the user saves them", async () => {
 			const caller = createCaller();
-			const agy = async () =>
-				(await caller.list()).find((row) => row.presetId === "agy");
-			const seeded = await agy();
+			await caller.list();
+			const seeded = await caller.add(presetBody("agy"));
 
 			await caller.update({
-				id: seeded?.id ?? "",
+				id: seeded.id,
 				patch: { args: ["--mode", "accept-edits"] },
 			});
 
-			expect((await agy())?.args).toEqual(["--mode", "accept-edits"]);
+			const agy = (await caller.list()).find((row) => row.presetId === "agy");
+			expect(agy?.args).toEqual(["--mode", "accept-edits"]);
 		});
 
 		it("returns existing rows on subsequent calls without re-seeding", async () => {
@@ -645,9 +636,10 @@ describe("agentConfigsRouter", () => {
 
 			expect(result.map((row) => row.presetId)).toEqual(DEFAULT_PRESET_IDS);
 			expect(result.find((row) => row.label === "Renamed")).toBeUndefined();
-			// `omp` is in defaults now, so reset re-seeds exactly one — the
-			// extra row added above is dropped.
-			expect(result.filter((row) => row.presetId === "omp")).toHaveLength(1);
+			// Extra non-default presets added manually are dropped on reset, while
+			// default trio rows (`pi`) are re-seeded to exactly one.
+			expect(result.filter((row) => row.presetId === "omp")).toHaveLength(0);
+			expect(result.filter((row) => row.presetId === "pi")).toHaveLength(1);
 		});
 	});
 });

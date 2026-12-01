@@ -43,7 +43,11 @@ export const authClient = createAuthClient({
 		jwtClient(),
 		// Dev/e2e-only, mirroring the server plugin (packages/auth/src/server.ts) —
 		// only a cloud sandbox or an e2e build ever has a token to redeem with it.
-		...(__DEV__ || env.EXPO_PUBLIC_E2E === "1" ? [oneTimeTokenClient()] : []),
+		...(__DEV__ ||
+		env.EXPO_PUBLIC_E2E === "1" ||
+		Boolean(env.EXPO_PUBLIC_DEV_ONE_TIME_TOKEN)
+			? [oneTimeTokenClient()]
+			: []),
 	],
 	fetchOptions: {
 		// So a dropped connection during sign-in is classifiable rather than

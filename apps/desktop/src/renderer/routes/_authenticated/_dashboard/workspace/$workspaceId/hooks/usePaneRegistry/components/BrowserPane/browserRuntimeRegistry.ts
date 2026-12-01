@@ -766,8 +766,7 @@ export class BrowserRuntimeRegistryImpl {
 		entry.webview.remove();
 		entry.overlay.remove();
 		this.entries.delete(paneId);
-		this.listenersByPaneId.delete(paneId);
-		this.foundInPageListenersByPaneId.delete(paneId);
+		this.notify(paneId);
 		this.ipc.browser.unregister.mutate({ paneId }).catch((err) => {
 			console.error(
 				`[browserRuntimeRegistry] unregister failed for ${paneId}:`,
@@ -831,6 +830,9 @@ export class BrowserRuntimeRegistryImpl {
 		listeners.add(listener);
 		return () => {
 			listeners.delete(listener);
+			if (listeners.size === 0) {
+				this.listenersByPaneId.delete(paneId);
+			}
 		};
 	}
 
@@ -868,6 +870,9 @@ export class BrowserRuntimeRegistryImpl {
 		set.add(listener);
 		return () => {
 			set.delete(listener);
+			if (set.size === 0) {
+				this.foundInPageListenersByPaneId.delete(paneId);
+			}
 		};
 	}
 

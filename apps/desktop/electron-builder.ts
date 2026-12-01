@@ -89,11 +89,22 @@ const config: Configuration = {
 
 	// Extra resources placed outside asar archive (accessible via process.resourcesPath).
 	// Migrations must be outside asar for drizzle-orm to read.
-	extraResources: extraResourceDirs.map((dir) => ({
-		from: `dist/resources/${dir}`,
-		to: `resources/${dir}`,
-		filter: ["**/*"],
-	})),
+	extraResources: [
+		...extraResourceDirs.map((dir) => ({
+			from: `dist/resources/${dir}`,
+			to: `resources/${dir}`,
+			filter: ["**/*"],
+		})),
+		...(existsSync(join(__dirname, "../mobile/dist/lan-web/index.html"))
+			? [
+					{
+						from: "../mobile/dist/lan-web",
+						to: "resources/lan-web",
+						filter: ["**/*"],
+					},
+				]
+			: []),
+	],
 
 	// electron-builder moves top-level "!" patterns ahead of the includes, so an
 	// exclusion that must beat an include goes in that entry's own filter.

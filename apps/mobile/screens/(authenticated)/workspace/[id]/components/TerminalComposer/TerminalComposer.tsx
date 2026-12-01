@@ -10,7 +10,7 @@ import {
 } from "@superset/composer";
 import type { SlashCommand } from "@superset/shared/slash-commands";
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
-import { Alert, StyleSheet, View } from "react-native";
+import { Alert, Platform, StyleSheet, View } from "react-native";
 import type {
 	PromptInputAttachmentItem,
 	PromptInputMessage,
@@ -250,9 +250,16 @@ export const TerminalComposer = forwardRef<
 	};
 
 	return (
-		// Fills the screen: the Android composer is a React Native overlay and
-		// sizes itself from this view. The iOS one draws in its own overlay.
-		<View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+		// On Web, anchor only to the bottom strip so it never covers the scroll view
+		// in iOS Safari; keep StyleSheet.absoluteFill on native (Android composer).
+		<View
+			pointerEvents="box-none"
+			style={
+				Platform.OS === "web"
+					? { position: "absolute", left: 0, right: 0, bottom: 0 }
+					: StyleSheet.absoluteFill
+			}
+		>
 			<Composer
 				ref={composerRef}
 				placeholder={

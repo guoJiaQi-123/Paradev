@@ -77,6 +77,8 @@ export const PERSISTED_KEY_REGISTRY: ReadonlyArray<
 	],
 	["src/renderer/stores/ringtone/store.ts", ["ringtone-storage"]],
 	["src/renderer/stores/settings.ts", ["settings"]],
+	["src/renderer/stores/resource-quota.ts", ["resource-quota-preferences-v1"]],
+	["src/renderer/stores/web-apps.ts", ["{{SECRET_0i0381v5}}"]],
 	[
 		"src/renderer/stores/markdown-preferences/store.ts",
 		["markdown-preferences"],
