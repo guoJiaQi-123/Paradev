@@ -154,6 +154,7 @@ export type SetConfigOptionInput = z.infer<typeof setConfigOptionInputSchema>;
 export const forkSessionInputSchema = z.object({
 	...commandBaseFields,
 	fromItemId: z.string().min(1).optional(),
+	handoffPrompt: z.string().min(1).optional(),
 	harness: z.string().min(1).optional(),
 	terminalId: z.string().min(1).optional(),
 });

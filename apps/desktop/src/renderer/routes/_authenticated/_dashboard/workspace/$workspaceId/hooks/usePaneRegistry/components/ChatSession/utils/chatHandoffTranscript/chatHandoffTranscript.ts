@@ -12,6 +12,7 @@ export function buildChatHandoffTranscript(
 	groups: TurnGroup[],
 	snapshot: SessionSnapshot,
 	agentLabel: string,
+	upToItemId?: string,
 ): string {
 	const lines: string[] = [];
 	for (const group of groups) {
@@ -21,11 +22,12 @@ export function buildChatHandoffTranscript(
 			if (item.kind === "user_message") {
 				const text = userMessageText(item as UserMessage).trim();
 				if (text) lines.push(`User: ${text}`);
-				continue;
-			}
-			if (item.kind === "agent_message") {
+			} else if (item.kind === "agent_message") {
 				const text = displayText(snapshot, item.id).trim();
 				if (text) lines.push(`${agentLabel}: ${text}`);
+			}
+			if (upToItemId && item.id === upToItemId) {
+				return lines.join("\n\n");
 			}
 		}
 	}

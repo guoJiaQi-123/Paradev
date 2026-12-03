@@ -94,4 +94,26 @@ describe("buildChatHandoffTranscript", () => {
 		);
 		expect(text).toBe("User: add a test");
 	});
+
+	it("truncates at upToItemId when provided", () => {
+		const twoTurns = [
+			{
+				turnId: "t1",
+				turn: null,
+				entries: [userItem("u1", "first"), agentItem("a1")],
+			},
+			{
+				turnId: "t2",
+				turn: null,
+				entries: [userItem("u2", "second"), agentItem("a2")],
+			},
+		] as unknown as TurnGroup[];
+		const text = buildChatHandoffTranscript(
+			twoTurns,
+			snapshotWith({ a1: "reply 1", a2: "reply 2" }),
+			"Claude",
+			"a1",
+		);
+		expect(text).toBe("User: first\n\nClaude: reply 1");
+	});
 });

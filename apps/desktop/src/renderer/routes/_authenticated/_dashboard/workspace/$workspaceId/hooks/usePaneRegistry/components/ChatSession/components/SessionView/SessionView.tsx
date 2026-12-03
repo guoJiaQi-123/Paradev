@@ -170,7 +170,9 @@ export function SessionView({
 	 * built here because only this view holds the timeline; a branch into
 	 * another worktree cannot resume the session and is told it instead.
 	 */
-	onFork?: ((target: ChatForkTarget, transcript: string) => void) | undefined;
+	onFork?:
+		| ((target: ChatForkTarget, transcript: string, fromItemId?: string) => void)
+		| undefined;
 	canForkToWorktree?: boolean;
 	onEditMessage?: (request: ChatEditRequest) => void;
 	/** Restarts the agent and sends `prompt` once it is back. */
@@ -395,14 +397,16 @@ export function SessionView({
 	const snapshotRef = useRef(session.snapshot);
 	snapshotRef.current = session.snapshot;
 	const forkWithTranscript = useCallback(
-		(target: ChatForkTarget) =>
+		(target: ChatForkTarget, fromItemId?: string) =>
 			onFork?.(
 				target,
 				buildChatHandoffTranscript(
 					timelineRef.current,
 					snapshotRef.current,
 					agentLabel ?? "Agent",
+					fromItemId,
 				),
+				fromItemId,
 			),
 		[onFork, agentLabel],
 	);

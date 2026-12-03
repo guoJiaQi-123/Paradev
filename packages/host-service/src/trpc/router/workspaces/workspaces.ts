@@ -1,6 +1,9 @@
+import { execFile as execFileCallback, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { cp, mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import {
 	deriveWorkspaceBranchFromPrompt,
 	generateFriendlyBranchName,
@@ -149,6 +152,9 @@ const createInputSchema = z
 		// where the worktree is usually already set up.
 		runSetup: z.boolean().optional(),
 		tags: workspaceTagsInputSchema.optional(),
+		// When set, copy staged/unstaged tracked diffs and untracked non-ignored
+		// files from the source workspace's worktree into the newly created one.
+		copyUncommittedFromWorkspaceId: z.string().uuid().optional(),
 	})
 	.refine((value) => !(value.branch && value.pr), {
 		message: "`branch` and `pr` cannot both be set",
@@ -171,6 +177,51 @@ const createInputSchema = z
 
 /** Until a name is typed or generated; the branch stays unique on its own. */
 const NEW_WORKSPACE_NAME = "New workspace";
+
+const execFileAsync = promisify(execFileCallback);
+
+async function copyUncommittedChanges(
+	sourceWorktreePath: string,
+	targetWorktreePath: string,
+): Promise<void> {
+	// 1. Copy tracked staged + unstaged changes (including binary files).
+	const { stdout: diffBuf } = await execFileAsync(
+		"git",
+		["-C", sourceWorktreePath, "diff", "--binary", "HEAD"],
+		{ encoding: "buffer", maxBuffer: 50 * 1024 * 1024 },
+	);
+	if (diffBuf.length > 0) {
+		await new Promise<void>((resolve, reject) => {
+			const child = spawn("git", ["-C", targetWorktreePath, "apply", "--allow-empty"], {
+				stdio: ["pipe", "ignore", "pipe"],
+			});
+			let stderr = "";
+			child.stderr.on("data", (chunk: Buffer) => {
+				stderr += chunk.toString();
+			});
+			child.on("error", reject);
+			child.on("close", (code) => {
+				if (code === 0) resolve();
+				else reject(new Error(`git apply exited with ${code}: ${stderr.trim()}`));
+			});
+			child.stdin.end(diffBuf);
+		});
+	}
+
+	// 2. Copy untracked (non-ignored) files.
+	const { stdout: untrackedRaw } = await execFileAsync(
+		"git",
+		["-C", sourceWorktreePath, "ls-files", "--others", "--exclude-standard", "-z"],
+		{ encoding: "utf8", maxBuffer: 10 * 1024 * 1024 },
+	);
+	for (const relPath of untrackedRaw.split("\0")) {
+		if (!relPath) continue;
+		const src = join(sourceWorktreePath, relPath);
+		const dst = join(targetWorktreePath, relPath);
+		await mkdir(dirname(dst), { recursive: true });
+		await cp(src, dst, { recursive: true, force: true });
+	}
+}
 
 /** "local", then "local 2", "local 3", … among the project's live local rows. */
 function nextLocalWorkspaceName(
@@ -1276,6 +1327,27 @@ export const workspacesRouter = router({
 											err,
 										);
 									});
+							}
+
+							if (input.copyUncommittedFromWorkspaceId) {
+								const sourceRow = getLocalWorkspace(
+									ctx.db,
+									input.copyUncommittedFromWorkspaceId,
+								);
+								if (
+									sourceRow?.worktreePath &&
+									sourceRow.worktreePath !== worktreePath
+								) {
+									await copyUncommittedChanges(
+										sourceRow.worktreePath,
+										worktreePath,
+									).catch((err) => {
+										console.warn(
+											"[workspaces.create] failed to copy uncommitted changes from source worktree:",
+											err,
+										);
+									});
+								}
 							}
 
 							workspaceRow = await registerLocalWorkspace({

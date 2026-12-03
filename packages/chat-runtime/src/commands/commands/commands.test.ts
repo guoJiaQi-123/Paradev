@@ -1,7 +1,11 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { deriveTimeline, emptySnapshot, reduceMany } from "@superset/chat/core";
-import { type UserMessage, wrapHiddenText } from "@superset/chat/protocol";
+import {
+	type UserContent,
+	type UserMessage,
+	wrapHiddenText,
+} from "@superset/chat/protocol";
 import type { FakeHarnessScript } from "../../harness/fake";
 import { FakeHarness } from "../../harness/fake";
 import type { ChatRuntime } from "../../index";
@@ -918,6 +922,154 @@ describe("chat commands", () => {
 
 		expect(forked).toBeNull();
 		expect(forkCalls).toBe(0);
+		await runtime.dispose();
+	});
+
+	test("forkSession with fromItemId forks at that message and seeds only up to it", async () => {
+		const cuts: (string | undefined)[] = [];
+		class CuttingHarness extends FakeHarness {
+			async fork(cut?: { upToMessageId: string }) {
+				cuts.push(cut?.upToMessageId);
+				return "agent-forked-at-a1";
+			}
+		}
+		const runtime = createTestRuntime({
+			harnesses: new Map([
+				[
+					FAKE_HARNESS,
+					() =>
+						new CuttingHarness({
+							...SCRIPT,
+							start: [{ kind: "session", session: { status: "idle" } }],
+						}),
+				],
+			]),
+		});
+		const { sessionId } = createSession(runtime);
+		runtime.live.require(sessionId).seed([
+			{ type: "turn", turn: turn("t1", { status: "completed", startedAtMs: 1 }) },
+			{
+				type: "item",
+				item: { ...userMessage("u1", "first"), startedAtMs: 1 },
+				turnId: "t1",
+			},
+			{
+				type: "item",
+				item: {
+					...agentMessage("a1", "reply 1"),
+					startedAtMs: 2,
+					agentMessageId: "msg_1",
+				},
+				turnId: "t1",
+			},
+			{ type: "turn", turn: turn("t2", { status: "completed", startedAtMs: 3 }) },
+			{
+				type: "item",
+				item: { ...userMessage("u2", "second"), startedAtMs: 3 },
+				turnId: "t2",
+			},
+			{
+				type: "item",
+				item: {
+					...agentMessage("a2", "reply 2"),
+					startedAtMs: 4,
+					agentMessageId: "msg_2",
+				},
+				turnId: "t2",
+			},
+		]);
+
+		const forked = await runtime.commands.forkSession({
+			commandId: randomUUID(),
+			sessionId,
+			cwd: "/tmp/workspace",
+			fromItemId: "a1",
+		});
+
+		expect(forked).not.toBeNull();
+		expect(cuts).toEqual(["msg_1"]);
+		const ids = journalEnvelopes(runtime, forked!.sessionId)
+			.filter((env) => env.event.type === "item")
+			.map((env) => (env.event.type === "item" ? env.event.item.id : ""));
+		expect(ids).toEqual(["u1", "a1"]);
+		await runtime.dispose();
+	});
+
+	test("forkSession across workspaces seeds transcript, stays idle, and prepends hidden handoff on next prompt", async () => {
+		const promptsReceived: UserContent[][] = [];
+		class RecordingHarness extends FakeHarness {
+			override prompt(content: UserContent[]) {
+				promptsReceived.push(content);
+				return super.prompt(content);
+			}
+		}
+		const runtime = createTestRuntime({
+			harnesses: new Map([
+				[
+					FAKE_HARNESS,
+					() =>
+						new RecordingHarness({
+							...SCRIPT,
+							start: [{ kind: "session", session: { status: "idle" } }],
+						}),
+				],
+			]),
+		});
+		const { sessionId } = createSession(runtime);
+		runtime.live.require(sessionId).seed([
+			{ type: "turn", turn: turn("t1", { status: "completed", startedAtMs: 1 }) },
+			{
+				type: "item",
+				item: { ...userMessage("u1", "first"), startedAtMs: 1 },
+				turnId: "t1",
+			},
+			{
+				type: "item",
+				item: { ...agentMessage("a1", "reply 1"), startedAtMs: 2 },
+				turnId: "t1",
+			},
+			{ type: "turn", turn: turn("t2", { status: "completed", startedAtMs: 3 }) },
+			{
+				type: "item",
+				item: { ...userMessage("u2", "second"), startedAtMs: 3 },
+				turnId: "t2",
+			},
+			{
+				type: "item",
+				item: { ...agentMessage("a2", "reply 2"), startedAtMs: 4 },
+				turnId: "t2",
+			},
+		]);
+
+		const forked = await runtime.commands.forkSession({
+			commandId: randomUUID(),
+			sessionId,
+			scopeId: "workspace-2",
+			cwd: "/tmp/workspace-branch",
+			fromItemId: "a1",
+			handoffPrompt: "HIDDEN BRANCH CONTEXT",
+		});
+
+		expect(forked).not.toBeNull();
+		expect(promptsReceived).toHaveLength(0);
+		const ids = journalEnvelopes(runtime, forked!.sessionId)
+			.filter((env) => env.event.type === "item")
+			.map((env) => (env.event.type === "item" ? env.event.item.id : ""));
+		expect(ids).toEqual(["u1", "a1"]);
+
+		runtime.commands.prompt({
+			commandId: randomUUID(),
+			clientId: randomUUID(),
+			sessionId: forked!.sessionId,
+			content: [{ type: "text", text: "explore plan B" }],
+		});
+		await waitFor(() => promptsReceived.length === 1);
+		const sentTexts = promptsReceived[0]!
+			.filter((p): p is { type: "text"; text: string } => p.type === "text")
+			.map((p) => p.text)
+			.join("\n");
+		expect(sentTexts).toContain("HIDDEN BRANCH CONTEXT");
+		expect(sentTexts).toContain("explore plan B");
 		await runtime.dispose();
 	});
 

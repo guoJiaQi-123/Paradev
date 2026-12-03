@@ -5,6 +5,7 @@ import { errorMessage } from "@superset/i18n/errors";
 import { getAgentModelSupport } from "@superset/shared/agent-models";
 import { hostRemembersChatSelections } from "@superset/shared/host-version";
 import {
+	buildChatBranchContextPrompt,
 	buildChatRewindPrompt,
 	buildChatSessionHandoffPrompt,
 } from "@superset/shared/session-handoff";
@@ -329,40 +330,56 @@ export function AcpChatPane({
 		void start(harness, agentSessionId);
 	}, [sessionId, harness, agentSessionId, start]);
 
-	// The agent copies the session whole — `session/fork` takes no truncation
-	// point — so where it was clicked from makes no difference to the branch.
-	const forkHere = useCallback(() => {
-		if (!sessionId) return;
-		void forkChatSession(sessionId).then((forked) => {
-			if (!forked) return;
-			if (!mounted.current || !onOpenForkedChat) {
-				void wiring.transport
-					.closeSession({ sessionId: forked.sessionId })
-					.catch(() => undefined);
-				return;
-			}
-			onOpenForkedChat(forked);
-		});
-	}, [forkChatSession, wiring.transport, sessionId, onOpenForkedChat]);
+	const forkHere = useCallback(
+		(fromItemId?: string, transcript?: string) => {
+			if (!sessionId) return;
+			const handoffPrompt =
+				fromItemId && transcript
+					? buildChatBranchContextPrompt({
+							transcript,
+							sourceAgentLabel: agentLabel ?? agent?.id,
+						})
+					: undefined;
+			void forkChatSession(sessionId, {
+				fromItemId,
+				handoffPrompt,
+			}).then((forked) => {
+				if (!forked) return;
+				if (!mounted.current || !onOpenForkedChat) {
+					void wiring.transport
+						.closeSession({ sessionId: forked.sessionId })
+						.catch(() => undefined);
+					return;
+				}
+				onOpenForkedChat(forked);
+			});
+		},
+		[
+			forkChatSession,
+			wiring.transport,
+			sessionId,
+			onOpenForkedChat,
+			agentLabel,
+			agent?.id,
+		],
+	);
 
-	// A worktree of its own cannot resume this session — the agent keys its
-	// sessions to a project directory — so that branch is a fresh chat handed
-	// the conversation. Both live under one control because the user is
-	// choosing where the work continues, not which mechanism carries it.
 	const fork = useCallback(
-		(target: ChatForkTarget, transcript: string) => {
+		(target: ChatForkTarget, transcript: string, fromItemId?: string) => {
 			if (target === "workspace") {
-				forkHere();
+				forkHere(fromItemId, transcript);
 				return;
 			}
 			if (!agent) return;
 			void forkToWorktree({
+				sessionId: sessionId ?? undefined,
 				agentId: agent.id,
 				agentLabel: agentLabel ?? agent.id,
 				transcript,
+				fromItemId,
 			});
 		},
-		[forkHere, forkToWorktree, agent, agentLabel],
+		[forkHere, forkToWorktree, agent, agentLabel, sessionId],
 	);
 
 	const presetLabel =

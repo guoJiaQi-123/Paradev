@@ -26,7 +26,7 @@ export type ItemRowProps = {
 	commands?: ReadonlyMap<string, AvailableCommand> | undefined;
 	pending?: PendingPrompt | undefined;
 	onRespond: (approvalId: string, decision: Decision) => void;
-	onFork?: ((target: ChatForkTarget) => void) | undefined;
+	onFork?: ((target: ChatForkTarget, fromItemId?: string) => void) | undefined;
 	canForkToWorktree?: boolean;
 	lastReply?: boolean;
 	pagesShownEarlier?: string | undefined;

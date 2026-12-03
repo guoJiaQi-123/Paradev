@@ -18,7 +18,7 @@ export function AgentMessageRow({
 	item: AgentMessage;
 	text: string;
 	/** Absent when this agent cannot branch its own session. */
-	onFork?: ((target: ChatForkTarget) => void) | undefined;
+	onFork?: ((target: ChatForkTarget, fromItemId?: string) => void) | undefined;
 	/** False when there is no project to cut a worktree from. */
 	canForkToWorktree?: boolean;
 	lastReply: boolean;

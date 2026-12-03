@@ -120,6 +120,7 @@ export type CreateSessionCommandInput = z.input<
 
 export const forkSessionCommandSchema = forkSessionInputSchema.extend({
 	cwd: z.string().min(1),
+	scopeId: z.string().min(1).optional(),
 });
 export type ForkSessionCommandInput = z.input<typeof forkSessionCommandSchema>;
 
@@ -174,6 +175,37 @@ function transcriptBefore(
 		if (index !== -1) return { events, midTurn: index > 0 };
 	}
 	return null;
+}
+
+/**
+ * The finished turns and items up to and including `itemId` (or the entire
+ * transcript when `itemId` is omitted).
+ */
+function transcriptThrough(
+	snapshot: SessionSnapshot,
+	harness: string,
+	itemId?: string,
+): { events: DurableEvent[]; found: boolean } {
+	const events: DurableEvent[] = [];
+	for (const group of deriveTimeline(snapshot, { harness })) {
+		const items = group.entries.flatMap((entry) =>
+			entry.kind === "tool_run" ? entry.items : [entry.item],
+		);
+		const index = itemId ? items.findIndex((item) => item.id === itemId) : -1;
+		const kept = (index === -1 ? items : items.slice(0, index + 1)).filter(
+			(item) =>
+				item.kind !== "approval_request" ||
+				(item as ApprovalRequest).status !== "pending",
+		);
+		if (kept.length > 0) {
+			if (group.turn) events.push({ type: "turn", turn: group.turn });
+			for (const item of kept) {
+				events.push({ type: "item", item, turnId: group.turnId });
+			}
+		}
+		if (index !== -1) return { events, found: true };
+	}
+	return { events, found: itemId === undefined };
 }
 
 /** Rows whose title contains `query`, case-insensitively; all rows without one. */
@@ -949,30 +981,116 @@ export function createCommands(options: CommandsOptions): ChatCommands {
 		},
 
 		/**
-		 * Branching is two steps: the agent copies its own session, and a new
-		 * chat is opened onto the copy. Null when the harness cannot fork — the
-		 * caller shows the conversation it already has rather than a dead one.
+		 * Branching a session:
+		 * - Same workspace, no `fromItemId`: native `session/fork` at the end.
+		 * - Same workspace, with `fromItemId`: native `session/fork` at that
+		 *   message when supported (with `quiet: true` + seeded truncated
+		 *   transcript); otherwise falls back to a fresh seeded session with
+		 *   hidden handoff context attached to the next prompt.
+		 * - Different workspace (`scopeId`/`cwd` differs, e.g. new worktree):
+		 *   agents key native sessions to a directory, so opens a fresh seeded
+		 *   session in the target workspace with hidden handoff context waiting
+		 *   for the user's next message (never auto-runs).
 		 */
 		async forkSession(input) {
 			const parsed = forkSessionCommandSchema.parse(input);
-			const live = options.live.require(parsed.sessionId);
-			const forked = await live.fork();
-			if (!forked) return null;
 			const source = options.sessions.get(parsed.sessionId);
 			if (!source) return null;
+			const targetScopeId = parsed.scopeId ?? source.scopeId;
+			const sourceLive = options.live.get(parsed.sessionId);
 			const harness = parsed.harness ?? source.harness;
-			return this.createSession({
+			const isCrossWorkspace =
+				targetScopeId !== source.scopeId ||
+				(sourceLive?.cwd !== undefined && sourceLive.cwd !== parsed.cwd);
+
+			// Simple whole-session fork in the same workspace: keep native path.
+			if (!isCrossWorkspace && !parsed.fromItemId) {
+				const live = options.live.require(parsed.sessionId);
+				const forked = await live.fork();
+				if (!forked) return null;
+				return this.createSession({
+					commandId: parsed.commandId,
+					scopeId: targetScopeId,
+					cwd: parsed.cwd,
+					harness,
+					...(harness === source.harness ? sessionSelections(live.state) : {}),
+					...(harness === source.harness && source.agentConfigId
+						? { agentConfigId: source.agentConfigId }
+						: {}),
+					resume: { harnessSessionId: forked },
+					...(parsed.terminalId ? { terminalId: parsed.terminalId } : {}),
+				});
+			}
+
+			const replay = replaySession(parsed.sessionId);
+			if (!replay.ok) return null;
+			const through = transcriptThrough(
+				replay.snapshot,
+				source.harness,
+				parsed.fromItemId,
+			);
+			if (parsed.fromItemId && !through.found) {
+				throw new Error(
+					`message ${parsed.fromItemId} is not in chat session ${parsed.sessionId}`,
+				);
+			}
+
+			let forkedHarnessSessionId: string | null = null;
+			if (!isCrossWorkspace && sourceLive) {
+				const cutAt = lastAgentMessageId(through.events);
+				if (cutAt) {
+					forkedHarnessSessionId = await sourceLive
+						.fork({ upToMessageId: cutAt })
+						.catch((error: unknown) => {
+							console.warn(
+								"[chat-runtime] could not fork the agent at the chosen message",
+								error,
+							);
+							return null;
+						});
+				}
+			}
+
+			if (!forkedHarnessSessionId && !parsed.handoffPrompt && !isCrossWorkspace) {
+				return null;
+			}
+
+			const created = this.createSession({
 				commandId: parsed.commandId,
-				scopeId: source.scopeId,
+				scopeId: targetScopeId,
 				cwd: parsed.cwd,
 				harness,
-				...(harness === source.harness ? sessionSelections(live.state) : {}),
+				...(harness === source.harness
+					? sessionSelections(sourceLive?.state ?? replay.snapshot.session)
+					: {}),
 				...(harness === source.harness && source.agentConfigId
 					? { agentConfigId: source.agentConfigId }
 					: {}),
-				resume: { harnessSessionId: forked },
+				...(forkedHarnessSessionId
+					? {
+							resume: {
+								harnessSessionId: forkedHarnessSessionId,
+								quiet: true,
+							},
+						}
+					: {}),
 				...(parsed.terminalId ? { terminalId: parsed.terminalId } : {}),
 			});
+			try {
+				const createdLive = options.live.require(created.sessionId);
+				if (through.events.length > 0) {
+					createdLive.seed(through.events);
+				}
+				if (!forkedHarnessSessionId && parsed.handoffPrompt) {
+					createdLive.setPendingHandoff(parsed.handoffPrompt);
+				}
+			} catch (error) {
+				await this.closeSession({ sessionId: created.sessionId }).catch(
+					() => undefined,
+				);
+				throw error;
+			}
+			return created;
 		},
 
 		/**

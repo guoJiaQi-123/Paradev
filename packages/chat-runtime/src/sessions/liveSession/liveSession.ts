@@ -147,6 +147,9 @@ export class LiveSession {
 	private heldUntilStarted: UserContent[][] = [];
 	private heldPaused: UserContent[][] = [];
 	private onHeldReleased: (() => void) | null = null;
+	// ponytail: in-memory on LiveSession; if host-service restarts before the
+	// user's first message in a branched chat, persist to session metadata.
+	private pendingHandoff: string | null = null;
 	private carriedFailure: Turn | null = null;
 	private carriedCanceledToolIds: ReadonlySet<string> = new Set();
 	private hiddenStopKeys: ReadonlySet<string> = new Set();
@@ -341,10 +344,19 @@ export class LiveSession {
 		const { steerTurnId, snapshotWorktree } = options;
 		const itemId = this.mintId();
 		const seq = ++this.sent;
-		const shown = content.filter(
+		let effectiveContent = content;
+		if (this.pendingHandoff) {
+			const handoff = this.pendingHandoff;
+			this.pendingHandoff = null;
+			effectiveContent = [
+				{ type: "text", text: handoff, hidden: true },
+				...content,
+			];
+		}
+		const shown = effectiveContent.filter(
 			(part) => !(part.type === "text" && part.hidden),
 		);
-		const sent = withHiddenWrapped(content);
+		const sent = withHiddenWrapped(effectiveContent);
 		const running =
 			steerTurnId !== undefined && this.queue.length === 0
 				? this.steerableTurn(steerTurnId)
@@ -412,6 +424,11 @@ export class LiveSession {
 	/** Writes finished turns and items from another session's transcript into this one. */
 	seed(events: DurableEvent[]): void {
 		for (const event of events) this.appendDurable(event);
+	}
+
+	/** Prepends hidden historical context to the next user prompt sent to this session. */
+	setPendingHandoff(text: string): void {
+		this.pendingHandoff = text;
 	}
 
 	removeQueued(itemId: string): void {

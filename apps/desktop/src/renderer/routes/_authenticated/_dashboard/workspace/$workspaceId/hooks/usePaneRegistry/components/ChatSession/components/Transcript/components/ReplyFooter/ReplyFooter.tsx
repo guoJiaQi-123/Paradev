@@ -25,7 +25,7 @@ export function ReplyFooter({
 }: {
 	item: AgentMessage;
 	text: string;
-	onFork?: ((target: ChatForkTarget) => void) | undefined;
+	onFork?: ((target: ChatForkTarget, fromItemId?: string) => void) | undefined;
 	canForkToWorktree?: boolean;
 	className?: string;
 }) {
@@ -85,7 +85,7 @@ export function ReplyFooter({
 					<DropdownMenuContent align="start" className="w-72">
 						<DropdownMenuItem
 							className="flex-col items-start gap-0.5"
-							onSelect={() => onFork("workspace")}
+							onSelect={() => onFork("workspace", item.id)}
 						>
 							<span className="text-xs">
 								<Trans>Branch in this workspace</Trans>
@@ -100,7 +100,7 @@ export function ReplyFooter({
 						{canForkToWorktree && (
 							<DropdownMenuItem
 								className="flex-col items-start gap-0.5"
-								onSelect={() => onFork("worktree")}
+								onSelect={() => onFork("worktree", item.id)}
 							>
 								<span className="text-xs">
 									<Trans>Branch in a new worktree</Trans>

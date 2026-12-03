@@ -78,7 +78,7 @@ export type TurnGroupSectionProps = {
 	onRespond: (approvalId: string, decision: Decision) => void;
 	onRetryPrompt: (clientId: string) => void;
 	onDiscardPrompt: (clientId: string) => void;
-	onFork?: ((target: ChatForkTarget) => void) | undefined;
+	onFork?: ((target: ChatForkTarget, fromItemId?: string) => void) | undefined;
 	canForkToWorktree?: boolean;
 	commands?: ReadonlyMap<string, AvailableCommand> | undefined;
 };

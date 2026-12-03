@@ -77,7 +77,10 @@ export function useAgentSessionLauncher({
 				.catch(() => agentConfigs ?? []);
 			const config =
 				configs.find((entry) => entry.id === input.configId) ??
-				configs.find((entry) => entry.presetId === input.presetId);
+				configs.find(
+					(entry) =>
+						entry.presetId === (input.presetId ?? input.configId),
+				);
 			const presetId = config?.presetId;
 			if (!presetId || !acpHarnessForPreset(presetId)) return null;
 			const state = store.getState();

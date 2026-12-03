@@ -10,18 +10,26 @@ export interface ForkedChat {
 	terminalId: string;
 }
 
+export interface ForkChatSessionOptions {
+	fromItemId?: string;
+	handoffPrompt?: string;
+}
+
 /**
  * Branches a chat into a new session. Explains in a toast and resolves to
  * null when there is nothing to branch yet or the agent can't branch.
  */
 export function useForkChatSession(
 	workspaceId: string,
-): (sessionId: string) => Promise<ForkedChat | null> {
+): (
+	sessionId: string,
+	options?: ForkChatSessionOptions,
+) => Promise<ForkedChat | null> {
 	const { t } = useLingui();
 	const { transport } = useChatWiring();
 
 	return useCallback(
-		async (sessionId) => {
+		async (sessionId, options) => {
 			if (!(await chatHasMessages(transport, sessionId).catch(() => true))) {
 				toast.error(
 					t({ message: "Nothing to open yet. Send a message first." }),
@@ -36,6 +44,10 @@ export function useForkChatSession(
 					sessionId,
 					workspaceId,
 					terminalId,
+					...(options?.fromItemId ? { fromItemId: options.fromItemId } : {}),
+					...(options?.handoffPrompt
+						? { handoffPrompt: options.handoffPrompt }
+						: {}),
 				});
 				if (forked) return { sessionId: forked.sessionId, terminalId };
 				// The adapter declines rather than sending a `session/fork` an

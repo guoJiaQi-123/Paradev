@@ -198,7 +198,9 @@ export function createChatRouter(
 			.mutation(async ({ input }) => {
 				const { workspaceId, ...rest } = input;
 				const cwd = await options.resolveCwd(workspaceId);
-				return guarded(() => runtime.commands.forkSession({ ...rest, cwd }));
+				return guarded(() =>
+					runtime.commands.forkSession({ ...rest, cwd, scopeId: workspaceId }),
+				);
 			}),
 
 		rewindSession: t.procedure
