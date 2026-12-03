@@ -13,9 +13,10 @@ import {
 	headerTabClassName,
 } from "@superset/ui/lib/header-controls";
 import { OverflowFadeText } from "@superset/ui/overflow-fade-text";
+import { toast } from "@superset/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
 import { cn } from "@superset/ui/utils";
-import { PencilIcon, XIcon } from "lucide-react";
+import { CopyIcon, PencilIcon, XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { useDrag, useDrop } from "react-dnd";
 import type { Tab } from "../../../../../../../types";
@@ -27,6 +28,30 @@ import { PANE_DRAG_TYPE } from "../../../Tab/components/Pane/components/PaneHead
 import { TabRenameInput } from "./components/TabRenameInput";
 
 export const TAB_DRAG_TYPE = "tab";
+
+function extractTabSessionId<TData>(tab: Tab<TData>): string | null {
+	const activePane = tab.activePaneId ? tab.panes[tab.activePaneId] : undefined;
+	const candidates = activePane
+		? [activePane, ...Object.values(tab.panes)]
+		: Object.values(tab.panes);
+	for (const pane of candidates) {
+		if (!pane || typeof pane.data !== "object" || pane.data === null) continue;
+		const data = pane.data as {
+			sessionId?: unknown;
+			agentSession?: { id?: unknown };
+		};
+		if (typeof data.sessionId === "string" && data.sessionId.trim()) {
+			return data.sessionId.trim();
+		}
+		if (
+			typeof data.agentSession?.id === "string" &&
+			data.agentSession.id.trim()
+		) {
+			return data.agentSession.id.trim();
+		}
+	}
+	return null;
+}
 
 interface TabItemProps<TData> {
 	tab: Tab<TData>;
@@ -69,6 +94,7 @@ export function TabItem<TData>({
 	const [isEditing, setIsEditing] = useState(false);
 	const [editValue, setEditValue] = useState("");
 	const title = useTabTitle(tab, tabs, registry);
+	const tabSessionId = extractTabSessionId(tab);
 	const { runAfterClose, onCloseAutoFocus } = useRunAfterMenuClose();
 
 	const startEditing = () => {
@@ -259,6 +285,27 @@ export function TabItem<TData>({
 						<ContextMenuItem onSelect={() => runAfterClose(startEditing)}>
 							<PencilIcon className="mr-2 size-4" />
 							<Trans>Rename</Trans>
+						</ContextMenuItem>
+						<ContextMenuSeparator />
+					</>
+				)}
+				{tabSessionId && (
+					<>
+						<ContextMenuItem
+							onSelect={() => {
+								void navigator.clipboard.writeText(tabSessionId);
+								toast.success("已复制 Session ID", {
+									description: tabSessionId,
+								});
+							}}
+						>
+							<CopyIcon className="mr-2 size-4 shrink-0" />
+							<div className="flex min-w-0 max-w-[220px] flex-col">
+								<span>复制 Session ID</span>
+								<span className="truncate font-mono text-[10px] text-muted-foreground">
+									{tabSessionId}
+								</span>
+							</div>
 						</ContextMenuItem>
 						<ContextMenuSeparator />
 					</>
