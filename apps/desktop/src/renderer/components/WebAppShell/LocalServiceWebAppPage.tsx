@@ -1,4 +1,5 @@
 import type { LocalWebAppId } from "lib/trpc/routers/local-web-apps";
+import type { ReactNode } from "react";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { browserRuntimeRegistry } from "renderer/routes/_authenticated/_dashboard/workspace/$workspaceId/hooks/usePaneRegistry/components/BrowserPane/browserRuntimeRegistry";
 import type { WebAppIconComponent } from "./icons";
@@ -10,6 +11,8 @@ interface LocalServiceWebAppPageProps {
 	icon: WebAppIconComponent;
 	offlineHint: string;
 	onCloseRequest?: () => void;
+	headerStartExtra?: ReactNode;
+	allowStartService?: boolean;
 }
 
 export function LocalServiceWebAppPage({
@@ -18,6 +21,8 @@ export function LocalServiceWebAppPage({
 	icon,
 	offlineHint,
 	onCloseRequest,
+	headerStartExtra,
+	allowStartService = true,
 }: LocalServiceWebAppPageProps) {
 	const paneId = `rail-webapp:${appId}`;
 	const utils = electronTrpc.useUtils();
@@ -65,13 +70,18 @@ export function LocalServiceWebAppPage({
 				query.error?.message ??
 				null
 			}
-			onStartService={() => startMutation.mutate({ id: appId })}
+			onStartService={
+				allowStartService
+					? () => startMutation.mutate({ id: appId })
+					: undefined
+			}
 			onRetryResolve={() => {
 				startMutation.reset();
 				void query.refetch();
 			}}
 			onOpenExternal={() => openAuthExternal.mutate({ id: appId })}
 			onCloseRequest={onCloseRequest}
+			headerStartExtra={headerStartExtra}
 		/>
 	);
 }

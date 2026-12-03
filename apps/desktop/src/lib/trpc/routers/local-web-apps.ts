@@ -10,7 +10,7 @@ import { z } from "zod";
 import { publicProcedure, router } from "..";
 import { getProcessEnvWithShellPath } from "./utils/shell-env";
 
-export type LocalWebAppId = "magpie" | "omnilogue";
+export type LocalWebAppId = "magpie" | "magpie-devbox" | "omnilogue";
 
 const MAGPIE_WEB_PAGE_CONFIG = join(
 	homedir(),
@@ -106,32 +106,44 @@ async function probeHttpReady(
 	}
 }
 
-async function probeMagpieReady(port: number): Promise<boolean> {
-	return probeHttpReady(`http://127.0.0.1:${port}/`, async (res) => {
-		const setCookie = res.headers.get("set-cookie") ?? "";
-		if (res.status === 303 || setCookie.toLowerCase().includes("magpie")) {
-			return true;
-		}
-		if (res.status === 200 || res.status === 401) {
-			const text = await res.text().catch(() => "");
-			const lower = text.toLowerCase();
-			return lower.includes("magpie") || text.includes("MAGPIE_WEB_KEY");
-		}
-		return false;
-	});
+async function probeMagpieUrlReady(
+	origin: string,
+	timeoutMs = 700,
+): Promise<boolean> {
+	return probeHttpReady(
+		`${origin.replace(/\/+$/, "")}/`,
+		async (res) => {
+			const setCookie = res.headers.get("set-cookie") ?? "";
+			if (res.status === 303 || setCookie.toLowerCase().includes("magpie")) {
+				return true;
+			}
+			if (res.status === 200 || res.status === 401) {
+				const text = await res.text().catch(() => "");
+				const lower = text.toLowerCase();
+				return lower.includes("magpie") || text.includes("MAGPIE_WEB_KEY");
+			}
+			return false;
+		},
+		timeoutMs,
+	);
 }
 
-async function primeMagpieBrowserSession(
-	port: number,
+async function probeMagpieReady(port: number): Promise<boolean> {
+	return probeMagpieUrlReady(`http://127.0.0.1:${port}`);
+}
+
+async function primeMagpieBrowserSessionForOrigin(
+	origin: string,
 	key: string,
 ): Promise<boolean> {
 	if (!key) return false;
+	const cleanOrigin = origin.replace(/\/+$/, "");
 	try {
-		const authUrl = `http://127.0.0.1:${port}/?k=${encodeURIComponent(key)}`;
+		const authUrl = `${cleanOrigin}/?k=${encodeURIComponent(key)}`;
 		const res = await fetch(authUrl, {
 			method: "GET",
 			redirect: "manual",
-			signal: AbortSignal.timeout(1500),
+			signal: AbortSignal.timeout(2000),
 		});
 		const setCookies =
 			typeof res.headers.getSetCookie === "function"
@@ -143,7 +155,6 @@ async function primeMagpieBrowserSession(
 		if (rawList.length === 0) return false;
 
 		const ses = electronSession.fromPartition(BROWSER_PARTITION);
-		const origin = `http://127.0.0.1:${port}`;
 		for (const raw of rawList) {
 			const [first] = raw.split(";");
 			if (!first) continue;
@@ -152,7 +163,7 @@ async function primeMagpieBrowserSession(
 			const name = first.slice(0, eq).trim();
 			const value = first.slice(eq + 1).trim();
 			await ses.cookies.set({
-				url: origin,
+				url: cleanOrigin,
 				name,
 				value,
 				path: "/",
@@ -164,6 +175,13 @@ async function primeMagpieBrowserSession(
 	} catch {
 		return false;
 	}
+}
+
+async function primeMagpieBrowserSession(
+	port: number,
+	key: string,
+): Promise<boolean> {
+	return primeMagpieBrowserSessionForOrigin(`http://127.0.0.1:${port}`, key);
 }
 
 async function probeOmnilogueReady(port: number): Promise<boolean> {
@@ -421,6 +439,67 @@ async function resolveOmnilogueStatusInternal(
 	};
 }
 
+function getDevboxMagpieConfig(): { displayUrl: string; port: number; key: string } | null {
+	const rawUrl = (process.env.DEVBOX_MAGPIE_URL || "").trim().replace(/\/+$/, "");
+	if (!rawUrl) return null;
+	try {
+		const parsed = new URL(rawUrl);
+		const port = parsed.port
+			? Number(parsed.port)
+			: parsed.protocol === "https:"
+				? 443
+				: 80;
+		return {
+			displayUrl: parsed.origin,
+			port,
+			key: (process.env.DEVBOX_MAGPIE_KEY || "").trim(),
+		};
+	} catch {
+		return null;
+	}
+}
+
+async function resolveDevboxMagpieStatusInternal(): Promise<LocalWebAppStatus> {
+	const cfg = getDevboxMagpieConfig();
+	if (!cfg) {
+		return {
+			id: "magpie-devbox",
+			name: "Magpie (Devbox)",
+			url: "",
+			displayUrl: "",
+			port: 3426,
+			running: false,
+			binaryAvailable: false,
+			error: "未配置 DEVBOX_MAGPIE_URL（请使用 Paradev Brain 薄客户端或在 .env.brain 中配置）。",
+		};
+	}
+
+	const running = await probeMagpieUrlReady(cfg.displayUrl, 2000);
+	let url = cfg.displayUrl;
+	if (running && cfg.key) {
+		const primed = await primeMagpieBrowserSessionForOrigin(
+			cfg.displayUrl,
+			cfg.key,
+		);
+		if (!primed) {
+			url = `${cfg.displayUrl}/?k=${encodeURIComponent(cfg.key)}`;
+		}
+	}
+
+	return {
+		id: "magpie-devbox",
+		name: "Magpie (Devbox)",
+		url,
+		displayUrl: cfg.displayUrl,
+		port: cfg.port,
+		running,
+		binaryAvailable: false,
+		error: running
+			? null
+			: `无法连接到 Devbox Magpie (${cfg.displayUrl})，请确认 devbox 容器内 magpie web 正在监听 0.0.0.0:${cfg.port}。`,
+	};
+}
+
 function resolveWithSingleFlight(
 	id: LocalWebAppId,
 	autoStart: boolean,
@@ -428,10 +507,11 @@ function resolveWithSingleFlight(
 	const existing = inFlightStarts.get(id);
 	if (existing) return existing;
 
-	const run = () =>
-		id === "magpie"
-			? resolveMagpieStatusInternal(autoStart)
-			: resolveOmnilogueStatusInternal(autoStart);
+	const run = () => {
+		if (id === "magpie") return resolveMagpieStatusInternal(autoStart);
+		if (id === "magpie-devbox") return resolveDevboxMagpieStatusInternal();
+		return resolveOmnilogueStatusInternal(autoStart);
+	};
 
 	if (!autoStart) {
 		return run();
@@ -446,7 +526,7 @@ function resolveWithSingleFlight(
 	return promise;
 }
 
-const localWebAppIdSchema = z.enum(["magpie", "omnilogue"]);
+const localWebAppIdSchema = z.enum(["magpie", "magpie-devbox", "omnilogue"]);
 
 export const createLocalWebAppsRouter = () =>
 	router({
@@ -476,6 +556,14 @@ export const createLocalWebAppsRouter = () =>
 					if (cfg?.key) {
 						return {
 							url: `http://127.0.0.1:${cfg.port}/?k=${encodeURIComponent(cfg.key)}`,
+						};
+					}
+				}
+				if (input.id === "magpie-devbox") {
+					const cfg = getDevboxMagpieConfig();
+					if (cfg?.key) {
+						return {
+							url: `${cfg.displayUrl}/?k=${encodeURIComponent(cfg.key)}`,
 						};
 					}
 				}

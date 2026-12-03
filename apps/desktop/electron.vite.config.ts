@@ -123,6 +123,14 @@ export default defineConfig({
 				process.env.DESKTOP_DISPLAY_NAME,
 				"",
 			),
+			"process.env.DEVBOX_MAGPIE_URL": defineEnv(
+				process.env.DEVBOX_MAGPIE_URL,
+				"",
+			),
+			"process.env.DEVBOX_MAGPIE_KEY": defineEnv(
+				process.env.DEVBOX_MAGPIE_KEY,
+				"",
+			),
 		},
 
 		build: {

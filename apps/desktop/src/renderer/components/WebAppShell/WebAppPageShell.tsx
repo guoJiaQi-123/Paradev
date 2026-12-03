@@ -61,6 +61,7 @@ interface WebAppPageShellProps {
 	onRetryResolve?: () => void;
 	onOpenExternal?: () => void;
 	onCloseRequest?: () => void;
+	headerStartExtra?: ReactNode;
 	headerActions?: ReactNode;
 }
 
@@ -79,6 +80,7 @@ export function WebAppPageShell({
 	onRetryResolve,
 	onOpenExternal,
 	onCloseRequest,
+	headerStartExtra,
 	headerActions,
 }: WebAppPageShellProps) {
 	const onCloseRequestRef = useRef(onCloseRequest);
@@ -247,6 +249,7 @@ export function WebAppPageShell({
 						<span className="truncate font-medium text-foreground text-sm">
 							{title}
 						</span>
+						{headerStartExtra}
 						{(subtitle ?? displayUrl) && (
 							<span className="truncate font-mono text-muted-foreground text-xs">
 								· {subtitle ?? displayUrl}
