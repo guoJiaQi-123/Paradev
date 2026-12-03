@@ -2,11 +2,11 @@ import { useMemo } from "react";
 import type { LinkTierMap } from "../types";
 import { buildPolicy, type ClickPolicy } from "./policy";
 
-/** Pull request links in a workspace: plain click opens the PR pane, modifier clicks reach GitHub. */
+/** Pull request links in a workspace: plain click opens GitHub, modifier clicks open the PR pane. */
 export const PULL_REQUEST_LINKS: LinkTierMap = {
-	plain: "pane",
+	plain: "external",
 	shift: "newTab",
-	meta: "external",
+	meta: "pane",
 	metaShift: "external",
 };
 

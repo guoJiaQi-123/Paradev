@@ -6,7 +6,12 @@ import { EditorState } from "@tiptap/pm/state";
 import { type Editor, EditorContent, useEditor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { type MutableRefObject, useEffect, useRef } from "react";
-import { type LinkAction, useUrlLinkAction } from "renderer/lib/clickPolicy";
+import {
+	type LinkAction,
+	type TierMode,
+	type UrlLinkAction,
+	useUrlLinkAction,
+} from "renderer/lib/clickPolicy";
 import { electronTrpcClient } from "renderer/lib/trpc-client";
 import { useMarkdownStyle } from "renderer/stores";
 import { defaultConfig } from "../../styles/default/config";
@@ -152,8 +157,14 @@ export function TipTapMarkdownRenderer({
 
 	const getPaneUrlAction = useUrlLinkAction("4-tier");
 	const getInlineUrlAction = useUrlLinkAction("2-tier");
-	const linkClickRef = useRef({
+	const linkClickRef = useRef<{
+		getAction: UrlLinkAction;
+		mode: TierMode;
+		onOpenUrl: typeof onOpenUrl;
+		onUnboundLinkClick: typeof onUnboundLinkClick;
+	}>({
 		getAction: getInlineUrlAction,
+		mode: "2-tier",
 		onOpenUrl,
 		onUnboundLinkClick,
 	});
@@ -162,6 +173,7 @@ export function TipTapMarkdownRenderer({
 	onSaveRef.current = onSave;
 	linkClickRef.current = {
 		getAction: onOpenUrl ? getPaneUrlAction : getInlineUrlAction,
+		mode: onOpenUrl ? "4-tier" : "2-tier",
 		onOpenUrl,
 		onUnboundLinkClick,
 	};
@@ -182,12 +194,16 @@ export function TipTapMarkdownRenderer({
 				// ProseMirror never calls handleClick for a shift-click (it lets the
 				// browser extend the selection), so the shift tiers are only
 				// reachable from the DOM click.
-				click: (_view, event) => {
+				click: (view, event) => {
 					const target = event.target as HTMLElement | null;
 					if (!target?.closest?.("a")) return false;
 					event.preventDefault();
 					const link = linkClickRef.current;
-					const click = resolveLinkClick(event, link.getAction);
+					const click = resolveLinkClick(event, {
+						getAction: link.getAction,
+						mode: link.mode,
+						editable: view.editable,
+					});
 					if (click.kind === "none") return false;
 					if (click.kind === "unbound") {
 						link.onUnboundLinkClick?.(event.clientX, event.clientY);

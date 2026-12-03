@@ -45,7 +45,7 @@ import {
 	type PluginMentionOption,
 	restorePluginMentions,
 } from "renderer/components/PluginMention";
-import { useUrlLinkAction } from "renderer/lib/clickPolicy";
+import { tierFor, useUrlLinkAction } from "renderer/lib/clickPolicy";
 import {
 	SafeLink,
 	verbatimStringAttributes,
@@ -496,15 +496,16 @@ export function MarkdownEditor({
 					text,
 				);
 			},
-			handleClickOn: (_view, _pos, _node, _nodePos, event) => {
+			handleClickOn: (view, _pos, _node, _nodePos, event) => {
 				const target = event.target as HTMLElement | null;
 				const anchor = target?.closest?.("a") as HTMLAnchorElement | null;
 				if (!anchor) return false;
 				const href = anchor.getAttribute("href");
 				if (!href) return false;
 				// No pane context here, so "pane" and "external" both route to the
-				// system browser. Null means do nothing — fall through to ProseMirror
-				// so the user can still click into the link to place a cursor.
+				// system browser. A plain click while editing, or an unbound tier,
+				// falls through to ProseMirror so the user can place a cursor.
+				if (view.editable && tierFor(event, "2-tier") === "plain") return false;
 				if (getUrlAction(event, href) === null) return false;
 				event.preventDefault();
 				electronTrpcClient.external.openUrl.mutate(href).catch((error) => {

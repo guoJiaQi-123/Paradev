@@ -113,6 +113,40 @@ describe("healUserPreferences", () => {
 		expect(healed.urlLinks.shift).toBe("newTab");
 	});
 
+	it("moves url and page links off the previous default to open externally", () => {
+		const previous = {
+			plain: null,
+			shift: "newTab",
+			meta: "pane",
+			metaShift: "external",
+		} as const;
+		const healed = healUserPreferences({
+			urlLinks: previous,
+			pageLinks: previous,
+		});
+
+		expect(healed.urlLinks.plain).toBe("external");
+		expect(healed.pageLinks.plain).toBe("external");
+		expect(healed.urlLinkDefaultsMigrated).toBe(true);
+	});
+
+	it("keeps a previous-default map the user picked after the migration", () => {
+		const picked = {
+			plain: null,
+			shift: "newTab",
+			meta: "pane",
+			metaShift: "external",
+		} as const;
+		const healed = healUserPreferences({
+			urlLinks: picked,
+			pageLinks: picked,
+			urlLinkDefaultsMigrated: true,
+		});
+
+		expect(healed.urlLinks).toEqual(picked);
+		expect(healed.pageLinks).toEqual(picked);
+	});
+
 	it("keeps a customized url link map untouched", () => {
 		const customized = {
 			plain: "external",

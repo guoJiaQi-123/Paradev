@@ -141,7 +141,7 @@ describe("runUrlLinkAction", () => {
 describe("runChatPullRequestLink", () => {
 	const click = { metaKey: false, ctrlKey: false, shiftKey: false };
 
-	it("opens the PR pane for a badge whose URL names a file or a comment", () => {
+	it("opens the PR pane on cmd-click for a badge whose URL names a file or a comment", () => {
 		for (const url of [
 			PR_URL,
 			`${PR_URL}/files?diff=split`,
@@ -152,7 +152,9 @@ describe("runChatPullRequestLink", () => {
 				initialState: workspaceState(),
 			});
 
-			expect(runChatPullRequestLink({ store }, url, click)).toBe(true);
+			expect(
+				runChatPullRequestLink({ store }, url, { ...click, metaKey: true }),
+			).toBe(true);
 
 			expect(panesOfKind(store, "browser")).toHaveLength(0);
 			expect(
@@ -161,14 +163,12 @@ describe("runChatPullRequestLink", () => {
 		}
 	});
 
-	it("sends a cmd-click to GitHub and leaves other URLs to the link settings", () => {
+	it("sends a plain click to GitHub and leaves other URLs to the link settings", () => {
 		const store = createWorkspaceStore<PaneViewerData>({
 			initialState: workspaceState(),
 		});
 
-		expect(
-			runChatPullRequestLink({ store }, PR_URL, { ...click, metaKey: true }),
-		).toBe(true);
+		expect(runChatPullRequestLink({ store }, PR_URL, click)).toBe(true);
 		expect(panesOfKind(store, "pull-request")).toHaveLength(0);
 		expect(panesOfKind(store, "browser")).toHaveLength(0);
 
@@ -188,7 +188,7 @@ describe("terminalUrlLinkAction", () => {
 	const unbound = () => null;
 	const external = () => "external" as const;
 	const DEFAULT_URL_LINKS: LinkTierMap = {
-		plain: null,
+		plain: "external",
 		shift: "newTab",
 		meta: "pane",
 		metaShift: "external",
@@ -198,7 +198,6 @@ describe("terminalUrlLinkAction", () => {
 
 	it("opens the PR pane on a plain click the user left unbound", () => {
 		expect(terminalUrlLinkAction(click, PR_URL, unbound)).toBe("pane");
-		expect(terminalUrlLinkAction(click, PR_URL, defaultMap)).toBe("pane");
 	});
 
 	it("opens the system browser on shift-click whatever the map says", () => {
@@ -209,6 +208,7 @@ describe("terminalUrlLinkAction", () => {
 
 	it("follows a bound plain click for a bare PR URL", () => {
 		expect(terminalUrlLinkAction(click, PR_URL, external)).toBe("external");
+		expect(terminalUrlLinkAction(click, PR_URL, defaultMap)).toBe("external");
 	});
 
 	it("leaves cmd-clicks and non-bare URLs to the URL link settings", () => {

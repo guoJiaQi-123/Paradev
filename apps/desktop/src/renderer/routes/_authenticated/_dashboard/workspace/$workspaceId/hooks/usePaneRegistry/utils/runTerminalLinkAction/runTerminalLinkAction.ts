@@ -63,10 +63,9 @@ export function terminalUrlLinkAction(
 }
 
 /**
- * Chat shows every pull request URL as a badge, so the badge opens the pane
- * even when the URL names a file or a comment; a modifier click reaches
- * GitHub, where that anchor still works. Terminals keep those deep links in
- * a browser pane: there the URL is all the reader sees.
+ * Chat shows every pull request URL as a badge, so a modifier click opens the
+ * PR pane even when the URL names a file or a comment. Terminals keep those
+ * deep links in a browser pane: there the URL is all the reader sees.
  */
 export function runChatPullRequestLink(
 	deps: Pick<TerminalLinkActionDeps, "store" | "rightPane">,

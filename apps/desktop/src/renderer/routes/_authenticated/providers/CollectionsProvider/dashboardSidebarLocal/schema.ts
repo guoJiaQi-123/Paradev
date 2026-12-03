@@ -406,11 +406,16 @@ const DEFAULT_LINK_TIER_MAP: LinkTierMap = {
 };
 
 const DEFAULT_URL_LINKS: LinkTierMap = {
-	plain: null,
+	plain: "external",
 	shift: "newTab",
 	meta: "pane",
 	metaShift: "external",
 };
+
+const RETIRED_URL_LINKS: LinkTierMap[] = [
+	DEFAULT_LINK_TIER_MAP,
+	{ plain: null, shift: "newTab", meta: "pane", metaShift: "external" },
+];
 
 const LEGACY_SIDEBAR_FILE_LINKS: LinkTierMap = {
 	plain: "pane",
@@ -477,6 +482,14 @@ function isCompleteLinkTierMap(
 	);
 }
 
+function isRetiredUrlLinks(links: Partial<LinkTierMap> | undefined): boolean {
+	return (
+		!!links &&
+		isCompleteLinkTierMap(links) &&
+		RETIRED_URL_LINKS.some((retired) => isSameLinkTierMap(links, retired))
+	);
+}
+
 const changesViewModeSchema = z.enum(["folders", "tree"]);
 
 export type ChangesViewMode = z.infer<typeof changesViewModeSchema>;
@@ -511,6 +524,9 @@ export const userPreferencesSchema = z.object({
 	folderLinks: folderTierMapSchema.default(DEFAULT_FOLDER_LINKS),
 	portOpenAction: linkActionSchema.default(DEFAULT_PORT_OPEN_ACTION),
 	pageLinks: linkTierMapSchema.default(DEFAULT_URL_LINKS),
+	// Set once urlLinks/pageLinks left a retired default, so a user who later
+	// picks the same tiers by hand is not migrated again.
+	urlLinkDefaultsMigrated: z.boolean().default(false),
 	terminalPresetsInitialized: z.boolean().default(false),
 	rightSidebarOpen: z.boolean().default(true),
 	rightSidebarTab: z.enum(["changes", "files"]).default("changes"),
@@ -557,6 +573,7 @@ export const DEFAULT_V2_USER_PREFERENCES: UserPreferencesRow = {
 	folderLinks: DEFAULT_FOLDER_LINKS,
 	portOpenAction: DEFAULT_PORT_OPEN_ACTION,
 	pageLinks: DEFAULT_URL_LINKS,
+	urlLinkDefaultsMigrated: true,
 	terminalPresetsInitialized: false,
 	rightSidebarOpen: true,
 	rightSidebarTab: "changes",
@@ -643,23 +660,25 @@ export function healUserPreferences(raw: unknown): UserPreferencesRow {
 		r.sidebarFileLinks &&
 		isCompleteLinkTierMap(r.sidebarFileLinks) &&
 		isSameLinkTierMap(r.sidebarFileLinks, LEGACY_SIDEBAR_FILE_LINKS);
-	// A stored map identical to the retired default was never customized —
-	// swap it for the current default (shift gained "newTab").
-	const shouldMigrateLegacyUrlLinks =
-		r.urlLinks &&
-		isCompleteLinkTierMap(r.urlLinks) &&
-		isSameLinkTierMap(r.urlLinks, DEFAULT_LINK_TIER_MAP);
+	// A stored map identical to a retired default was never customized — swap
+	// it for the current default.
+	const shouldMigrateUrlLinks = r.urlLinkDefaultsMigrated !== true;
 	return {
 		...DEFAULT_V2_USER_PREFERENCES,
 		...r,
 		fileLinks: { ...DEFAULT_V2_USER_PREFERENCES.fileLinks, ...r.fileLinks },
-		urlLinks: shouldMigrateLegacyUrlLinks
-			? DEFAULT_V2_USER_PREFERENCES.urlLinks
-			: { ...DEFAULT_V2_USER_PREFERENCES.urlLinks, ...r.urlLinks },
+		urlLinks:
+			shouldMigrateUrlLinks && isRetiredUrlLinks(r.urlLinks)
+				? DEFAULT_V2_USER_PREFERENCES.urlLinks
+				: { ...DEFAULT_V2_USER_PREFERENCES.urlLinks, ...r.urlLinks },
 		sidebarFileLinks: shouldMigrateLegacySidebarFileLinks
 			? DEFAULT_V2_USER_PREFERENCES.sidebarFileLinks
 			: sidebarFileLinks,
-		pageLinks: { ...DEFAULT_V2_USER_PREFERENCES.pageLinks, ...r.pageLinks },
+		pageLinks:
+			shouldMigrateUrlLinks && isRetiredUrlLinks(r.pageLinks)
+				? DEFAULT_V2_USER_PREFERENCES.pageLinks
+				: { ...DEFAULT_V2_USER_PREFERENCES.pageLinks, ...r.pageLinks },
+		urlLinkDefaultsMigrated: true,
 		folderLinks: {
 			...DEFAULT_V2_USER_PREFERENCES.folderLinks,
 			...r.folderLinks,

@@ -8,7 +8,7 @@ type LinkTierMap = import("renderer/lib/clickPolicy").LinkTierMap;
 type ModifierEvent = import("renderer/lib/clickPolicy").ModifierEvent;
 
 const DEFAULT_URL_LINKS: LinkTierMap = {
-	plain: null,
+	plain: "external",
 	shift: "newTab",
 	meta: "pane",
 	metaShift: "external",
@@ -33,11 +33,12 @@ function click(
 	selector: string,
 	modifiers: Partial<ModifierEvent> & { button?: number },
 	map: LinkTierMap = DEFAULT_URL_LINKS,
+	editable = true,
 ) {
 	const editor = new Editor({
-		editable: true,
+		editable,
 		extensions: createMarkdownExtensions({
-			editable: true,
+			editable,
 			onSaveRef: { current: undefined },
 		}),
 		content: FIXTURE,
@@ -54,7 +55,11 @@ function click(
 				...modifiers,
 				target,
 			},
-			fourTier(map),
+			{
+				getAction: fourTier(map),
+				mode: "4-tier",
+				editable: editor.view.editable,
+			},
 		);
 	} finally {
 		editor.destroy();
@@ -62,8 +67,18 @@ function click(
 }
 
 describe("resolveLinkClick", () => {
-	it("leaves a plain click unbound so the caret can land in the link", () => {
+	it("leaves a plain click unbound while editing so the caret can land in the link", () => {
 		expect(click("a[href^='https'] strong", {})).toEqual({ kind: "unbound" });
+	});
+
+	it("opens a plain click in the system browser when read-only", () => {
+		expect(
+			click("a[href^='https'] strong", {}, DEFAULT_URL_LINKS, false),
+		).toEqual({
+			kind: "open",
+			url: "https://example.com/a",
+			action: "external",
+		});
 	});
 
 	it.each([
@@ -81,13 +96,13 @@ describe("resolveLinkClick", () => {
 
 	it("follows a custom tier map", () => {
 		const map: LinkTierMap = {
-			plain: "external",
+			plain: "pane",
 			shift: null,
 			meta: "newTab",
 			metaShift: "pane",
 		};
-		expect(click("a[href^='https']", {}, map)).toMatchObject({
-			action: "external",
+		expect(click("a[href^='https']", {}, map, false)).toMatchObject({
+			action: "pane",
 		});
 		expect(click("a[href^='https']", { shiftKey: true }, map)).toEqual({
 			kind: "unbound",
