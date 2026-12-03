@@ -66,6 +66,9 @@ export function useDashboardNavigation() {
 		isWorkspacesOpen: !!matchRoute({ to: "/workspaces" }),
 		openWorkspaces: () => navigate({ to: "/workspaces" }),
 
+		isPlanOpen: !!matchRoute({ to: "/plan" }),
+		openPlan: () => navigate({ to: "/plan" }),
+
 		isAutomationsOpen: !!matchRoute({ to: "/automations", fuzzy: true }),
 		openAutomations,
 		openFailedAutomations: () =>

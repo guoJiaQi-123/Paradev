@@ -5,6 +5,7 @@ export const RAIL_PINS_STORAGE_KEY = "rail-pins";
 
 export const DEFAULT_RAIL_PINS = {
 	workspaces: true,
+	plan: true,
 	chat: false,
 	pages: true,
 	plugins: true,

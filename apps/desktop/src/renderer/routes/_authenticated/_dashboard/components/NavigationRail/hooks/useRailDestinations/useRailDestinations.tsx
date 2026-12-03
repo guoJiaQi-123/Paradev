@@ -4,6 +4,7 @@ import { useFeatureFlagEnabled } from "posthog-js/react";
 import type { ComponentType } from "react";
 import { PiChatsCircle, PiClockClockwise } from "react-icons/pi";
 import {
+	TbChecklist,
 	TbFeather,
 	TbGauge,
 	TbGitPullRequest,
@@ -59,6 +60,13 @@ export function useRailDestinations(
 			icon: TbStack2,
 			isActive: navigation.isWorkspacesOpen,
 			onClick: navigation.openWorkspaces,
+		},
+		{
+			id: "plan",
+			label: "计划与复盘",
+			icon: TbChecklist,
+			isActive: navigation.isPlanOpen,
+			onClick: navigation.openPlan,
 		},
 		{
 			id: "chat",
