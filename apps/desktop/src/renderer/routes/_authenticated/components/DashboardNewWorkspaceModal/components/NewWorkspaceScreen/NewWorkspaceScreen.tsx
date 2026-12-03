@@ -25,7 +25,6 @@ import { HistoryIcon, Settings2Icon } from "lucide-react";
 import { useFeatureFlagEnabled } from "posthog-js/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LuGitPullRequest } from "react-icons/lu";
-import { GitHubStarPill } from "renderer/components/GitHubStarPill";
 import { env } from "renderer/env.renderer";
 import { useHostProjects } from "renderer/hooks/host-projects/useHostProjects";
 import { useHostServiceInfo } from "renderer/hooks/host-service/useHostServiceInfo";
@@ -222,6 +221,23 @@ export function NewWorkspaceScreen({
 	// case (Esc-cancelled drags, drops outside the window) that an enter/leave
 	// counter gets permanently stuck on.
 	// ── Projects ─────────────────────────────────────────────────────
+	const { currentDeviceName, otherHosts, hostsSettled } =
+		useWorkspaceHostOptions();
+	const hostNameById = useMemo(() => {
+		const map = new Map<string, { name: string; isOnline: boolean }>();
+		if (machineId) {
+			map.set(machineId, {
+				name: currentDeviceName
+					? `Mac 本机 · ${currentDeviceName}`
+					: "Mac 本机",
+				isOnline: true,
+			});
+		}
+		for (const h of otherHosts) {
+			map.set(h.id, { name: h.name, isOnline: h.isOnline });
+		}
+		return map;
+	}, [machineId, currentDeviceName, otherHosts]);
 	const { projects: hostProjects, isReady: areProjectsReady } =
 		useHostProjects();
 	const setUpProjectIds = useSelectedHostProjectIds(hostId);
@@ -229,20 +245,41 @@ export function NewWorkspaceScreen({
 		() =>
 			hostProjects
 				.filter((project) => Boolean(project.projectKey))
-				.map((project) => ({
-					id: project.projectKey,
-					name: project.name,
-					githubOwner: project.repoOwner,
-					githubRepoName: project.repoName,
-					iconUrl: project.repoOwner
-						? `https://github.com/${project.repoOwner}.png?size=64`
-						: null,
-					needsSetup:
-						setUpProjectIds === null
-							? null
-							: !setUpProjectIds.has(project.projectKey),
-				})),
-		[hostProjects, setUpProjectIds],
+				.map((project) => {
+					const availableOnSelectedHost =
+						Boolean(hostId) && project.hostIds.includes(hostId as string);
+					const primaryHostId = availableOnSelectedHost
+						? hostId
+						: (project.hostIds.find((id) => hostNameById.get(id)?.isOnline) ??
+							project.hostIds[0] ??
+							null);
+					const hostMeta = primaryHostId
+						? hostNameById.get(primaryHostId)
+						: undefined;
+					const isLocalHost = Boolean(
+						primaryHostId && machineId && primaryHostId === machineId,
+					);
+					return {
+						id: project.projectKey,
+						name: project.name,
+						githubOwner: project.repoOwner,
+						githubRepoName: project.repoName,
+						iconUrl: project.repoOwner
+							? `https://github.com/${project.repoOwner}.png?size=64`
+							: null,
+						needsSetup:
+							setUpProjectIds === null
+								? null
+								: !setUpProjectIds.has(project.projectKey),
+						hostId: primaryHostId,
+						hostName:
+							hostMeta?.name ??
+							(primaryHostId ? primaryHostId.slice(0, 8) : null),
+						isLocalHost,
+						hostIsOnline: isLocalHost ? true : Boolean(hostMeta?.isOnline),
+					};
+				}),
+		[hostProjects, setUpProjectIds, hostId, hostNameById, machineId],
 	);
 
 	// On the cloud the GitHub App's repositories join the picker as stand-in
@@ -504,6 +541,16 @@ export function NewWorkspaceScreen({
 			const picked = selectableProjects.find(
 				(project) => project.id === selectedProjectId,
 			);
+			// If the picked project lives on another host, automatically switch the
+			// target host to match so the user doesn't hit "Not set up on this host".
+			if (
+				!isCloudHost &&
+				picked?.needsSetup === true &&
+				picked.hostId &&
+				picked.hostId !== hostId
+			) {
+				setLastHostId(picked.hostId);
+			}
 			selectProject(
 				selectedProjectId,
 				picked && toLaunchProject(picked).repository,
@@ -511,6 +558,8 @@ export function NewWorkspaceScreen({
 		},
 		[
 			isCloudHost,
+			hostId,
+			setLastHostId,
 			selectableProjects,
 			setLastProjectChoice,
 			selectSession,
@@ -758,7 +807,6 @@ export function NewWorkspaceScreen({
 		};
 	}, [selectedAgent, setSelectedAgent, agentConfigs, catalogs]);
 
-	const { otherHosts, hostsSettled } = useWorkspaceHostOptions();
 	const selectedRemoteHostPresence = useMemo(
 		() =>
 			resolveRemoteHostPresence({
@@ -1237,11 +1285,6 @@ export function NewWorkspaceScreen({
 					<h1 className="sr-only">
 						<Trans>What should we build next?</Trans>
 					</h1>
-					<GitHubStarPill
-						surface="new_workspace"
-						className="mb-6"
-						reserveSpace
-					/>
 					<div className="relative flex w-full max-w-[592px] flex-col gap-2.5">
 						{/* Out of flow, below the block: the composer is centred on
 						the screen and must not move when the suggestions go. */}
@@ -1336,11 +1379,6 @@ export function NewWorkspaceScreen({
 				<h1 className="text-center text-3xl font-medium text-foreground/90">
 					<Trans>What should we build next?</Trans>
 				</h1>
-				<GitHubStarPill
-					surface="new_workspace"
-					className="pointer-events-auto"
-					reserveSpace
-				/>
 			</div>
 			<div className="flex w-full flex-1 flex-col items-center justify-end px-6 pb-8">
 				{/* On short windows the editor stops before the centred heading. */}

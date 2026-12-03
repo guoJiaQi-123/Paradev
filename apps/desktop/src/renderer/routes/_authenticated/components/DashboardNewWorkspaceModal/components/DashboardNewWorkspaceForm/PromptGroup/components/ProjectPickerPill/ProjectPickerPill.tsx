@@ -13,13 +13,15 @@ import { toast } from "@superset/ui/sonner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
 import { cn } from "@superset/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { FaGithub } from "react-icons/fa";
 import { HiCheck, HiMiniPlus } from "react-icons/hi2";
 import {
 	LuBox,
 	LuFolderInput,
 	LuFolderPlus,
+	LuLaptop,
+	LuServer,
 	LuTriangleAlert,
 } from "react-icons/lu";
 import { electronTrpc } from "renderer/lib/electron-trpc";
@@ -74,6 +76,45 @@ export function ProjectPickerPill({
 	const openNewProject = useOpenNewProjectModal();
 	const navigate = useNavigate();
 	const openUrl = electronTrpc.external.openUrl.useMutation();
+
+	const hostGroups = useMemo(() => {
+		const map = new Map<
+			string,
+			{
+				hostId: string;
+				hostName: string;
+				isLocalHost: boolean;
+				isOnline: boolean;
+				projects: ProjectOption[];
+			}
+		>();
+		for (const project of projects) {
+			const key = project.hostId ?? "__unknown__";
+			let bucket = map.get(key);
+			if (!bucket) {
+				bucket = {
+					hostId: key,
+					hostName: project.hostName ?? "其他主机",
+					isLocalHost: Boolean(project.isLocalHost),
+					isOnline: project.hostIsOnline ?? true,
+					projects: [],
+				};
+				map.set(key, bucket);
+			}
+			bucket.projects.push(project);
+		}
+		return [...map.values()].sort((a, b) => {
+			if (a.isLocalHost !== b.isLocalHost) return a.isLocalHost ? 1 : -1;
+			return (
+				Number(b.isOnline) - Number(a.isOnline) ||
+				a.hostName.localeCompare(b.hostName)
+			);
+		});
+	}, [projects]);
+
+	const shouldGroupByHost =
+		hostGroups.length > 1 ||
+		hostGroups.some((g) => !g.isLocalHost && g.hostId !== "__unknown__");
 
 	const handleGitHubConnection = () => {
 		setOpen(false);
@@ -199,36 +240,80 @@ export function ProjectPickerPill({
 								</span>
 								{isSessionSelected && <HiCheck className="size-4 shrink-0" />}
 							</CommandItem>
-							{projects.map((project) => (
-								<CommandItem
-									key={project.id}
-									value={project.name}
-									onSelect={() => {
-										onSelectProject(project.id);
-										setOpen(false);
-									}}
-								>
-									<ProjectThumbnail
-										projectName={project.name}
-										iconUrl={project.iconUrl}
-									/>
-									<span className="flex-1 truncate">{project.name}</span>
-									{project.needsSetup === true && (
-										<Tooltip>
-											<TooltipTrigger asChild>
-												<LuTriangleAlert className="size-3.5 shrink-0 text-amber-500" />
-											</TooltipTrigger>
-											<TooltipContent>
-												<Trans>Not set up on this host</Trans>
-											</TooltipContent>
-										</Tooltip>
-									)}
-									{project.id === selectedProject?.id && (
-										<HiCheck className="size-4 shrink-0" />
-									)}
-								</CommandItem>
-							))}
+							{!shouldGroupByHost &&
+								projects.map((project) => (
+									<CommandItem
+										key={project.id}
+										value={`${project.name} ${project.id}`}
+										onSelect={() => {
+											onSelectProject(project.id);
+											setOpen(false);
+										}}
+									>
+										<ProjectThumbnail
+											projectName={project.name}
+											iconUrl={project.iconUrl}
+										/>
+										<span className="flex-1 truncate">{project.name}</span>
+										{project.needsSetup === true && !project.hostId && (
+											<Tooltip>
+												<TooltipTrigger asChild>
+													<LuTriangleAlert className="size-3.5 shrink-0 text-amber-500" />
+												</TooltipTrigger>
+												<TooltipContent>
+													<Trans>Not set up on this host</Trans>
+												</TooltipContent>
+											</Tooltip>
+										)}
+										{project.id === selectedProject?.id && (
+											<HiCheck className="size-4 shrink-0" />
+										)}
+									</CommandItem>
+								))}
 						</CommandGroup>
+						{shouldGroupByHost &&
+							hostGroups.map((group) => {
+								const HostIcon = group.isLocalHost ? LuLaptop : LuServer;
+								return (
+									<CommandGroup
+										key={group.hostId}
+										heading={
+											<span className="inline-flex items-center gap-1.5">
+												<HostIcon className="size-3 shrink-0" />
+												<span
+													className={cn(
+														"size-1.5 shrink-0 rounded-full",
+														group.isOnline
+															? "bg-emerald-500"
+															: "bg-muted-foreground/40",
+													)}
+												/>
+												<span className="truncate">{group.hostName}</span>
+											</span>
+										}
+									>
+										{group.projects.map((project) => (
+											<CommandItem
+												key={project.id}
+												value={`${project.name} ${group.hostName} ${project.id}`}
+												onSelect={() => {
+													onSelectProject(project.id);
+													setOpen(false);
+												}}
+											>
+												<ProjectThumbnail
+													projectName={project.name}
+													iconUrl={project.iconUrl}
+												/>
+												<span className="flex-1 truncate">{project.name}</span>
+												{project.id === selectedProject?.id && (
+													<HiCheck className="size-4 shrink-0" />
+												)}
+											</CommandItem>
+										))}
+									</CommandGroup>
+								);
+							})}
 						{githubRepositories.length > 0 && (
 							<CommandGroup heading={t({ message: "From GitHub" })}>
 								{githubRepositories.map((repository) => (
