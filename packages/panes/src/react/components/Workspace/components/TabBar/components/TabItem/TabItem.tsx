@@ -19,7 +19,7 @@ import { cn } from "@superset/ui/utils";
 import { CopyIcon, PencilIcon, XIcon } from "lucide-react";
 import { type ReactNode, useCallback, useRef, useState } from "react";
 import { useDrag, useDrop } from "react-dnd";
-import type { Tab } from "../../../../../../../types";
+import type { LayoutNode, Tab } from "../../../../../../../types";
 import { usePaneAppearance } from "../../../../../../hooks/usePaneAppearance";
 import { usePaneAreaFocused } from "../../../../../../hooks/usePaneAreaFocused";
 import type { PaneRegistry } from "../../../../../../types";
@@ -29,28 +29,57 @@ import { TabRenameInput } from "./components/TabRenameInput";
 
 export const TAB_DRAG_TYPE = "tab";
 
-function extractTabSessionId<TData>(tab: Tab<TData>): string | null {
-	const activePane = tab.activePaneId ? tab.panes[tab.activePaneId] : undefined;
-	const candidates = activePane
-		? [activePane, ...Object.values(tab.panes)]
-		: Object.values(tab.panes);
-	for (const pane of candidates) {
+interface TabSessionEntry {
+	paneId: string;
+	sessionId: string;
+	title: string;
+	isActive: boolean;
+}
+
+function collectLayoutPaneIds(node: LayoutNode, out: string[]): void {
+	if (node.type === "pane") {
+		out.push(node.paneId);
+		return;
+	}
+	collectLayoutPaneIds(node.first, out);
+	collectLayoutPaneIds(node.second, out);
+}
+
+function extractTabSessions<TData>(tab: Tab<TData>): TabSessionEntry[] {
+	const orderedIds: string[] = [];
+	collectLayoutPaneIds(tab.layout, orderedIds);
+	for (const id of Object.keys(tab.panes)) {
+		if (!orderedIds.includes(id)) orderedIds.push(id);
+	}
+	const results: TabSessionEntry[] = [];
+	for (const paneId of orderedIds) {
+		const pane = tab.panes[paneId];
 		if (!pane || typeof pane.data !== "object" || pane.data === null) continue;
 		const data = pane.data as {
 			sessionId?: unknown;
 			agentSession?: { id?: unknown };
+			chatTitle?: unknown;
 		};
-		if (typeof data.sessionId === "string" && data.sessionId.trim()) {
-			return data.sessionId.trim();
-		}
-		if (
-			typeof data.agentSession?.id === "string" &&
-			data.agentSession.id.trim()
-		) {
-			return data.agentSession.id.trim();
-		}
+		const sessionId =
+			typeof data.sessionId === "string" && data.sessionId.trim()
+				? data.sessionId.trim()
+				: typeof data.agentSession?.id === "string" &&
+						data.agentSession.id.trim()
+					? data.agentSession.id.trim()
+					: null;
+		if (!sessionId) continue;
+		const title =
+			pane.titleOverride?.trim() ||
+			(typeof data.chatTitle === "string" && data.chatTitle.trim()) ||
+			"Chat";
+		results.push({
+			paneId,
+			sessionId,
+			title,
+			isActive: paneId === tab.activePaneId,
+		});
 	}
-	return null;
+	return results;
 }
 
 interface TabItemProps<TData> {
@@ -94,7 +123,7 @@ export function TabItem<TData>({
 	const [isEditing, setIsEditing] = useState(false);
 	const [editValue, setEditValue] = useState("");
 	const title = useTabTitle(tab, tabs, registry);
-	const tabSessionId = extractTabSessionId(tab);
+	const tabSessions = extractTabSessions(tab);
 	const { runAfterClose, onCloseAutoFocus } = useRunAfterMenuClose();
 
 	const startEditing = () => {
@@ -289,13 +318,15 @@ export function TabItem<TData>({
 						<ContextMenuSeparator />
 					</>
 				)}
-				{tabSessionId && (
+				{tabSessions.length === 1 && tabSessions[0] && (
 					<>
 						<ContextMenuItem
 							onSelect={() => {
-								void navigator.clipboard.writeText(tabSessionId);
+								const sid = tabSessions[0]?.sessionId;
+								if (!sid) return;
+								void navigator.clipboard.writeText(sid);
 								toast.success("已复制 Session ID", {
-									description: tabSessionId,
+									description: sid,
 								});
 							}}
 						>
@@ -303,10 +334,43 @@ export function TabItem<TData>({
 							<div className="flex min-w-0 max-w-[220px] flex-col">
 								<span>复制 Session ID</span>
 								<span className="truncate font-mono text-[10px] text-muted-foreground">
-									{tabSessionId}
+									{tabSessions[0].sessionId}
 								</span>
 							</div>
 						</ContextMenuItem>
+						<ContextMenuSeparator />
+					</>
+				)}
+				{tabSessions.length > 1 && (
+					<>
+						{tabSessions.map((entry, idx) => (
+							<ContextMenuItem
+								key={entry.paneId}
+								onSelect={() => {
+									void navigator.clipboard.writeText(entry.sessionId);
+									toast.success(`已复制 Session ID（${entry.title}）`, {
+										description: entry.sessionId,
+									});
+								}}
+							>
+								<CopyIcon className="mr-2 size-4 shrink-0" />
+								<div className="flex min-w-0 max-w-[240px] flex-col">
+									<span className="flex items-center gap-1.5 truncate">
+										<span className="truncate">
+											复制 #{idx + 1} · {entry.title}
+										</span>
+										{entry.isActive && (
+											<span className="shrink-0 rounded bg-primary/15 px-1 py-0.2 text-[10px] text-primary">
+												当前
+											</span>
+										)}
+									</span>
+									<span className="truncate font-mono text-[10px] text-muted-foreground">
+										{entry.sessionId}
+									</span>
+								</div>
+							</ContextMenuItem>
+						))}
 						<ContextMenuSeparator />
 					</>
 				)}

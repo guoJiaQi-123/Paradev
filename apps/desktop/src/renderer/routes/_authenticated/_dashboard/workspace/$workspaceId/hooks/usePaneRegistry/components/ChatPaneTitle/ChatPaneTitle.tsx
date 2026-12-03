@@ -7,8 +7,9 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@superset/ui/dropdown-menu";
+import { toast } from "@superset/ui/sonner";
 import { cn } from "@superset/ui/utils";
-import { ArrowLeft, ChevronDown, Pencil, Plus, Search } from "lucide-react";
+import { ArrowLeft, ChevronDown, Copy, Pencil, Plus, Search } from "lucide-react";
 import {
 	type MouseEvent,
 	type ReactNode,
@@ -188,6 +189,26 @@ export function ChatPaneTitle({
 								<Pencil />
 								<Trans>Rename chat</Trans>
 							</DropdownMenuItem>
+							{data.sessionId && (
+								<DropdownMenuItem
+									onSelect={() => {
+										const sid = data.sessionId;
+										if (!sid) return;
+										void navigator.clipboard.writeText(sid);
+										toast.success("已复制 Session ID", {
+											description: sid,
+										});
+									}}
+								>
+									<Copy />
+									<div className="flex min-w-0 max-w-[220px] flex-col">
+										<span>复制 Session ID</span>
+										<span className="truncate font-mono text-[10px] text-muted-foreground">
+											{data.sessionId}
+										</span>
+									</div>
+								</DropdownMenuItem>
+							)}
 							<DropdownMenuSeparator />
 							<RecentChatsMenuItems
 								current={data}
