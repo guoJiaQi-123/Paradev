@@ -12,13 +12,18 @@ import { Label } from "@superset/ui/label";
 import { ScrollArea } from "@superset/ui/scroll-area";
 import { toast } from "@superset/ui/sonner";
 import { cn } from "@superset/ui/utils";
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import {
 	LuBookOpen,
+	LuChevronRight,
 	LuExternalLink,
 	LuFileCode,
+	LuFiles,
+	LuFolder,
+	LuFolderOpen,
 	LuFolderPlus,
 	LuLink,
+	LuListTree,
 	LuLoaderCircle,
 	LuLogIn,
 	LuMaximize2,
@@ -32,6 +37,12 @@ import {
 import { useOpenNewWorkspace } from "renderer/hooks/useOpenNewWorkspace";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
+import {
+	allBranchKeys,
+	ancestorKeys,
+	buildDocTree,
+	type DocTreeNode,
+} from "./buildDocTree";
 
 const APP_BASE_URL = "https://bytedance.feishuapp.com/app/app_17ht39p2fw7";
 
@@ -56,6 +67,8 @@ export function ProjectDocsPage() {
 	const [searchInput, setSearchInput] = useState("");
 	const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
 	const [fullscreenPreview, setFullscreenPreview] = useState(false);
+	const [spaceFilter, setSpaceFilter] = useState("");
+	const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
 	// Modals
 	const [createSpaceOpen, setCreateSpaceOpen] = useState(false);
@@ -74,25 +87,70 @@ export function ProjectDocsPage() {
 		refetchOnWindowFocus: false,
 	});
 
-	const docsQuery = electronTrpc.projectDocs.listDocs.useQuery(
-		undefined,
-		{
-			staleTime: 5 * 60_000,
-			refetchOnWindowFocus: false,
-		},
-	);
+	const docsQuery = electronTrpc.projectDocs.listDocs.useQuery(undefined, {
+		staleTime: 5 * 60_000,
+		refetchOnWindowFocus: false,
+	});
 
 	const spaces = spacesQuery.data?.spaces ?? [];
 	const allDocs = docsQuery.data?.documents ?? [];
 
+	const isActiveSpace = (space: { id: string; name: string }) =>
+		selectedSpace === space.id || selectedSpace === space.name;
+
+	const visibleSpaces = useMemo(() => {
+		const q = spaceFilter.trim().toLowerCase();
+		return q
+			? spaces.filter((s) =>
+					`${s.name} ${s.description ?? ""}`.toLowerCase().includes(q),
+				)
+			: spaces;
+	}, [spaces, spaceFilter]);
+
+	const spaceDocs = useMemo(
+		() =>
+			selectedSpace === "__all__"
+				? allDocs
+				: allDocs.filter(
+						(doc) =>
+							doc.projectId === selectedSpace ||
+							doc.projectName === selectedSpace,
+					),
+		[allDocs, selectedSpace],
+	);
+
+	const searching = searchInput.trim().length > 0;
 	const filteredDocs = useMemo(() => {
 		const q = searchInput.trim().toLowerCase();
-		return allDocs.filter(
-			(doc) =>
-				(selectedSpace === "__all__" || doc.projectId === selectedSpace || doc.projectName === selectedSpace) &&
-				(!q || doc.name.toLowerCase().includes(q) || doc.projectName.toLowerCase().includes(q)),
+		return q
+			? spaceDocs.filter((doc) =>
+					`${doc.name} ${doc.projectName} ${doc.folderPath}`
+						.toLowerCase()
+						.includes(q),
+				)
+			: spaceDocs;
+	}, [spaceDocs, searchInput]);
+
+	const tree = useMemo(
+		() => buildDocTree(filteredDocs, selectedSpace === "__all__"),
+		[filteredDocs, selectedSpace],
+	);
+
+	// Keep the selected report visible: open the folders (and parent reports) around it.
+	useEffect(() => {
+		const keys = selectedDocId ? ancestorKeys(tree, selectedDocId) : null;
+		if (!keys?.length) return;
+		setExpanded((prev) =>
+			keys.every((k) => prev.has(k)) ? prev : new Set([...prev, ...keys]),
 		);
-	}, [allDocs, searchInput, selectedSpace]);
+	}, [tree, selectedDocId]);
+
+	const toggleNode = (key: string) =>
+		setExpanded((prev) => {
+			const next = new Set(prev);
+			if (!next.delete(key)) next.add(key);
+			return next;
+		});
 
 	const selectedDoc = useMemo(
 		() => allDocs.find((d) => d.id === selectedDocId) ?? null,
@@ -276,90 +334,160 @@ export function ProjectDocsPage() {
 
 	const topError = spacesQuery.data?.error || docsQuery.data?.error;
 	const isLoadingLists = spacesQuery.isLoading || docsQuery.isLoading;
+	const totalDocCount = spaces.reduce(
+		(sum, s) => sum + (s.documentCount || 0),
+		0,
+	);
+
+	const renderNodes = (
+		nodes: DocTreeNode<(typeof allDocs)[number]>[],
+		depth: number,
+	): ReactNode =>
+		nodes.map((node) => {
+			const open = searching || expanded.has(node.key);
+			const indent = { paddingLeft: `${depth * 14 + 4}px` };
+			const chevron = (
+				<LuChevronRight
+					className={cn(
+						"size-3 shrink-0 text-muted-foreground transition-transform",
+						open && "rotate-90",
+					)}
+				/>
+			);
+			if (node.kind === "folder") {
+				const FolderIcon = open ? LuFolderOpen : LuFolder;
+				return (
+					<div key={node.key}>
+						<button
+							type="button"
+							aria-expanded={open}
+							onClick={() => toggleNode(node.key)}
+							style={indent}
+							className="flex h-7 w-full items-center gap-1 rounded-md pr-2 text-left text-xs hover:bg-muted/60"
+						>
+							<span className="flex size-4 shrink-0 items-center justify-center">
+								{chevron}
+							</span>
+							<FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
+							<span className="min-w-0 flex-1 truncate">{node.name}</span>
+							<span className="shrink-0 rounded bg-muted px-1.5 text-[10px] text-muted-foreground tabular-nums">
+								{node.count}
+							</span>
+						</button>
+						{open && renderNodes(node.children, depth + 1)}
+					</div>
+				);
+			}
+			const { doc } = node;
+			const isSelected = doc.id === selectedDocId;
+			return (
+				<div key={node.key}>
+					<div
+						style={indent}
+						className={cn(
+							"flex h-7 items-center gap-1 rounded-md pr-2 text-xs",
+							isSelected
+								? "bg-accent font-medium text-foreground"
+								: "hover:bg-muted/60",
+						)}
+					>
+						{node.children.length > 0 ? (
+							<button
+								type="button"
+								aria-expanded={open}
+								aria-label={open ? "收起子报告" : "展开子报告"}
+								onClick={() => toggleNode(node.key)}
+								className="flex size-4 shrink-0 items-center justify-center"
+							>
+								{chevron}
+							</button>
+						) : (
+							<span className="size-4 shrink-0" />
+						)}
+						<button
+							type="button"
+							onClick={() => setSelectedDocId(doc.id)}
+							title={`${doc.name}\n${doc.projectName} · ${formatBytes(doc.fileSize)} · ${formatShortDate(doc.updatedAt)}`}
+							className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+						>
+							<LuFileCode
+								className={cn(
+									"size-3.5 shrink-0",
+									isSelected ? "text-highlight" : "text-muted-foreground",
+								)}
+							/>
+							<span className="truncate">{doc.name}</span>
+						</button>
+					</div>
+					{open && renderNodes(node.children, depth + 1)}
+				</div>
+			);
+		});
 
 	return (
 		<div className="flex h-full min-h-0 flex-1 overflow-hidden bg-background text-foreground">
-			{/* Left column: Spaces & Document list */}
+			{/* Left columns: project spaces, then the report tree of the chosen space */}
 			{!fullscreenPreview && (
-				<aside className="flex w-[320px] shrink-0 flex-col border-r border-border bg-card/30">
-					{/* Top Header */}
-					<div className="flex items-center justify-between gap-2 border-b border-border px-3.5 py-2.5">
-						<div className="flex min-w-0 items-center gap-2">
-							<LuBookOpen className="size-4 shrink-0 text-highlight" />
-							<span className="truncate font-medium text-sm">项目文档台</span>
+				<>
+					<aside className="flex w-[232px] shrink-0 flex-col border-r border-border bg-card/30">
+						<div className="flex items-start justify-between gap-2 px-3 pt-3 pb-2">
+							<div className="flex min-w-0 items-center gap-2">
+								<LuBookOpen className="size-4 shrink-0 text-highlight" />
+								<div className="flex min-w-0 flex-col">
+									<span className="truncate font-medium text-sm">
+										项目文档台
+									</span>
+									<span className="truncate text-[11px] text-muted-foreground">
+										{spaces.length} 个项目空间 · {totalDocCount} 份
+									</span>
+								</div>
+							</div>
+							<div className="flex items-center">
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									className="size-7"
+									title="刷新列表"
+									disabled={spacesQuery.isFetching || docsQuery.isFetching}
+									onClick={() => void handleRefreshAll()}
+								>
+									<LuRefreshCw
+										className={cn(
+											"size-3.5",
+											(spacesQuery.isFetching || docsQuery.isFetching) &&
+												"animate-spin",
+										)}
+									/>
+								</Button>
+								<Button
+									type="button"
+									variant="ghost"
+									size="icon"
+									className="size-7"
+									title="在浏览器打开妙搭原站"
+									onClick={() =>
+										void openExternalMutation.mutateAsync({ url: APP_BASE_URL })
+									}
+								>
+									<LuExternalLink className="size-3.5" />
+								</Button>
+							</div>
 						</div>
-						<div className="flex items-center gap-0.5">
+						<div className="px-3 pb-2">
 							<Button
 								type="button"
-								variant="ghost"
-								size="icon"
-								className="size-7"
-								title="上传本地 HTML"
-								onClick={() => {
-									setUploadSpace(
-										selectedSpace === "__all__"
-											? (spaces[0]?.name ?? "")
-											: selectedSpace,
-									);
-									setUploadOpen(true);
-								}}
-							>
-								<LuUpload className="size-3.5" />
-							</Button>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								className="size-7"
-								title="新建项目空间"
+								variant="outline"
+								size="sm"
+								className="h-8 w-full gap-1.5 text-xs"
 								onClick={() => setCreateSpaceOpen(true)}
 							>
 								<LuFolderPlus className="size-3.5" />
-							</Button>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								className="size-7"
-								title="刷新列表"
-								disabled={spacesQuery.isFetching || docsQuery.isFetching}
-								onClick={() => void handleRefreshAll()}
-							>
-								<LuRefreshCw
-									className={cn(
-										"size-3.5",
-										(spacesQuery.isFetching || docsQuery.isFetching) &&
-											"animate-spin",
-									)}
-								/>
-							</Button>
-							<Button
-								type="button"
-								variant="ghost"
-								size="icon"
-								className="size-7"
-								title="在浏览器打开妙搭原站"
-								onClick={() =>
-									void openExternalMutation.mutateAsync({ url: APP_BASE_URL })
-								}
-							>
-								<LuExternalLink className="size-3.5" />
+								新建项目空间
 							</Button>
 						</div>
-					</div>
 
-					{/* Search & Space pills */}
-					<div className="flex flex-col gap-2 border-b border-border px-3 py-2.5">
-						<div className="relative">
-							<LuSearch className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-							<Input
-								value={searchInput}
-								onChange={(e) => setSearchInput(e.target.value)}
-								placeholder="搜索文档或空间…"
-								className="h-8 pl-8 text-xs"
-							/>
-						</div>
-						<div className="flex flex-wrap gap-1">
+						<div className="px-2">
 							<button
 								type="button"
 								onClick={() => {
@@ -367,120 +495,198 @@ export function ProjectDocsPage() {
 									setSelectedDocId(null);
 								}}
 								className={cn(
-									"inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition-colors",
+									"flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs transition-colors",
 									selectedSpace === "__all__"
-										? "bg-primary text-primary-foreground"
-										: "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
+										? "bg-accent font-medium text-foreground"
+										: "hover:bg-muted/60",
 								)}
 							>
-								<span>全部</span>
-								<span className="opacity-70">
-									{spaces.reduce((sum, s) => sum + (s.documentCount || 0), 0)}
+								<LuFiles className="size-3.5 shrink-0 text-muted-foreground" />
+								<span className="flex-1">全部文档</span>
+								<span className="text-[11px] text-muted-foreground tabular-nums">
+									{totalDocCount}
 								</span>
 							</button>
-							{spaces.map((space) => (
-								<button
-									key={space.id}
+						</div>
+
+						<div className="flex flex-col gap-1.5 px-3 pt-3 pb-1.5">
+							<span className="text-[11px] text-muted-foreground">
+								项目空间（{spaces.length}）
+							</span>
+							<div className="relative">
+								<LuSearch className="pointer-events-none absolute top-1/2 left-2 size-3 -translate-y-1/2 text-muted-foreground" />
+								<Input
+									value={spaceFilter}
+									onChange={(e) => setSpaceFilter(e.target.value)}
+									placeholder="筛选项目空间…"
+									aria-label="筛选项目空间"
+									className="h-7 pl-6 text-xs"
+								/>
+							</div>
+						</div>
+
+						{topError && (
+							<div className="mx-2.5 my-1.5 flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
+								<p className="break-words">{topError}</p>
+								<Button
 									type="button"
-									onClick={() => {
-										setSelectedSpace(space.id);
-										setSelectedDocId(null);
-									}}
-									className={cn(
-										"inline-flex max-w-[180px] items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition-colors",
-										selectedSpace === space.id || selectedSpace === space.name
-											? "bg-primary text-primary-foreground"
-											: "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
-									)}
-									title={space.description ?? space.name}
+									size="sm"
+									variant="outline"
+									className="h-7 self-start text-xs"
+									disabled={loginMutation.isPending}
+									onClick={() => void handleLogin()}
 								>
-									<span className="truncate">{space.name}</span>
-									<span className="shrink-0 opacity-70">
-										{space.documentCount}
-									</span>
-								</button>
-							))}
-						</div>
-					</div>
+									{loginMutation.isPending ? (
+										<LuLoaderCircle className="mr-1.5 size-3.5 animate-spin" />
+									) : (
+										<LuLogIn className="mr-1.5 size-3.5" />
+									)}
+									飞书 OAuth 登录
+								</Button>
+							</div>
+						)}
 
-					{/* Error / Auth banner */}
-					{topError && (
-						<div className="m-2.5 flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive">
-							<p className="break-words">{topError}</p>
-							<Button
-								type="button"
-								size="sm"
-								variant="outline"
-								className="h-7 self-start text-xs"
-								disabled={loginMutation.isPending}
-								onClick={() => void handleLogin()}
-							>
-								{loginMutation.isPending ? (
-									<LuLoaderCircle className="mr-1.5 size-3.5 animate-spin" />
-								) : (
-									<LuLogIn className="mr-1.5 size-3.5" />
-								)}
-								飞书 OAuth 登录
-							</Button>
-						</div>
-					)}
-
-					{/* Document List */}
-					<ScrollArea className="min-h-0 flex-1">
-						<div className="flex flex-col gap-1 p-2">
-							{isLoadingLists && filteredDocs.length === 0 ? (
-								<div className="flex items-center justify-center gap-2 py-12 text-xs text-muted-foreground">
-									<LuLoaderCircle className="size-4 animate-spin" />
-									<span>正在从妙搭加载项目文档…</span>
-								</div>
-							) : filteredDocs.length === 0 ? (
-								<div className="py-12 text-center text-xs text-muted-foreground">
-									暂无匹配的 HTML 文档
-								</div>
-							) : (
-								filteredDocs.map((doc) => {
-									const isSelected = doc.id === selectedDocId;
+						<ScrollArea className="min-h-0 flex-1">
+							<div className="flex flex-col gap-0.5 px-2 pb-2">
+								{visibleSpaces.map((space) => {
+									const active = isActiveSpace(space);
 									return (
 										<button
-											key={doc.id}
+											key={space.id}
 											type="button"
-											onClick={() => setSelectedDocId(doc.id)}
+											onClick={() => {
+												setSelectedSpace(space.id);
+												setSelectedDocId(null);
+											}}
+											title={space.description ?? space.name}
 											className={cn(
-												"flex w-full flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors",
-												isSelected
-													? "border-primary/40 bg-accent/70 text-foreground"
-													: "border-transparent hover:bg-muted/50",
+												"flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors",
+												active
+													? "bg-accent text-foreground"
+													: "hover:bg-muted/60",
 											)}
 										>
-											<div className="flex items-start gap-1.5">
-												<LuFileCode
+											<LuFolder
+												className={cn(
+													"mt-0.5 size-3.5 shrink-0",
+													active ? "text-highlight" : "text-muted-foreground",
+												)}
+											/>
+											<div className="flex min-w-0 flex-1 flex-col">
+												<span
 													className={cn(
-														"mt-0.5 size-3.5 shrink-0",
-														isSelected
-															? "text-highlight"
-															: "text-muted-foreground",
+														"truncate text-xs",
+														active && "font-medium",
 													)}
-												/>
-												<span className="line-clamp-2 font-medium text-xs leading-snug">
-													{doc.name}
+												>
+													{space.name}
 												</span>
+												{space.description && (
+													<span className="truncate text-[11px] text-muted-foreground">
+														{space.description}
+													</span>
+												)}
 											</div>
-											<div className="flex items-center justify-between gap-2 pl-5 text-[11px] text-muted-foreground">
-												<span className="truncate rounded bg-muted/70 px-1.5 py-0.5 text-[10px]">
-													{doc.projectName}
-												</span>
-												<span className="shrink-0 tabular-nums">
-													{formatBytes(doc.fileSize)} ·{" "}
-													{formatShortDate(doc.updatedAt)}
-												</span>
-											</div>
+											<span className="mt-0.5 shrink-0 text-[11px] text-muted-foreground tabular-nums">
+												{space.documentCount}
+											</span>
 										</button>
 									);
-								})
-							)}
+								})}
+								{!isLoadingLists && visibleSpaces.length === 0 && (
+									<p className="py-6 text-center text-[11px] text-muted-foreground">
+										没有匹配的项目空间
+									</p>
+								)}
+							</div>
+						</ScrollArea>
+					</aside>
+
+					<section className="flex w-[300px] shrink-0 flex-col border-r border-border">
+						<div className="flex items-center gap-1.5 border-b border-border px-2.5 py-2">
+							<div className="relative flex-1">
+								<LuSearch className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+								<Input
+									value={searchInput}
+									onChange={(e) => setSearchInput(e.target.value)}
+									placeholder="搜索报告、目录或空间…"
+									aria-label="搜索报告"
+									className="h-8 pl-8 text-xs"
+								/>
+							</div>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								className="h-8 gap-1.5 px-2.5 text-xs"
+								onClick={() => {
+									setUploadSpace(
+										selectedSpace === "__all__"
+											? (spaces[0]?.name ?? "")
+											: (spaces.find(isActiveSpace)?.name ?? selectedSpace),
+									);
+									setUploadOpen(true);
+								}}
+							>
+								<LuUpload className="size-3.5" />
+								上传
+							</Button>
 						</div>
-					</ScrollArea>
-				</aside>
+
+						<div className="flex items-center justify-between px-3 pt-2.5 pb-1">
+							<span className="flex items-center gap-1.5 font-medium text-xs">
+								<LuListTree className="size-3.5 text-muted-foreground" />
+								报告目录树
+							</span>
+							<button
+								type="button"
+								disabled={searching}
+								onClick={() =>
+									setExpanded(
+										expanded.size > 0
+											? new Set()
+											: new Set(allBranchKeys(tree)),
+									)
+								}
+								className="text-[11px] text-muted-foreground hover:text-foreground disabled:opacity-40"
+							>
+								{expanded.size > 0 ? "折叠全部" : "展开全部"}
+							</button>
+						</div>
+
+						<ScrollArea className="min-h-0 flex-1">
+							<div className="flex flex-col px-1.5 pb-2">
+								<div className="flex h-7 items-center gap-1.5 px-2 text-muted-foreground text-xs">
+									<LuFiles className="size-3.5 shrink-0" />
+									<span className="flex-1 truncate">
+										{selectedSpace === "__all__"
+											? "全部 HTML 报告"
+											: (spaces.find(isActiveSpace)?.name ?? selectedSpace)}
+									</span>
+									<span className="rounded bg-muted px-1.5 text-[10px] tabular-nums">
+										{filteredDocs.length}
+									</span>
+								</div>
+								{isLoadingLists && filteredDocs.length === 0 ? (
+									<div className="flex items-center justify-center gap-2 py-12 text-xs text-muted-foreground">
+										<LuLoaderCircle className="size-4 animate-spin" />
+										<span>正在从妙搭加载项目文档…</span>
+									</div>
+								) : filteredDocs.length === 0 ? (
+									<div className="py-12 text-center text-xs text-muted-foreground">
+										暂无匹配的 HTML 文档
+									</div>
+								) : (
+									renderNodes(tree, 0)
+								)}
+							</div>
+						</ScrollArea>
+
+						<div className="border-t border-border px-3 py-1.5 text-[11px] text-muted-foreground">
+							共 {spaceDocs.length} 份 · 已显示 {filteredDocs.length} 份
+						</div>
+					</section>
+				</>
 			)}
 
 			{/* Right column: Sandboxed HTML Viewer */}
