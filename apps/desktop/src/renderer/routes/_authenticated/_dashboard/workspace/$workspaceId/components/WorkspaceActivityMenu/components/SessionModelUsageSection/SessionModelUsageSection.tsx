@@ -69,7 +69,7 @@ function extractActiveChatInfo(state: WorkspaceStore<PaneViewerData>): {
 		? [activePane, ...Object.values(activeTab.panes)]
 		: Object.values(activeTab.panes);
 	for (const pane of candidates) {
-		if (!pane || pane.kind !== "chat") continue;
+		if (!pane || (pane.kind !== "chat-v3" && pane.kind !== "chat")) continue;
 		const data = pane.data as ChatPaneData | undefined;
 		if (!data) continue;
 		return {
