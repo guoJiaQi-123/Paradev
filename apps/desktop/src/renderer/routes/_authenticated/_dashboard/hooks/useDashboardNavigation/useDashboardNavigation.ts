@@ -69,6 +69,9 @@ export function useDashboardNavigation() {
 		isPlanOpen: !!matchRoute({ to: "/plan" }),
 		openPlan: () => navigate({ to: "/plan" }),
 
+		isProjectDocsOpen: !!matchRoute({ to: "/project-docs" }),
+		openProjectDocs: () => navigate({ to: "/project-docs" }),
+
 		isAutomationsOpen: !!matchRoute({ to: "/automations", fuzzy: true }),
 		openAutomations,
 		openFailedAutomations: () =>

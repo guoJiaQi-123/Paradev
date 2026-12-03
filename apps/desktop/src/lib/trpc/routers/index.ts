@@ -22,6 +22,7 @@ import { createPaneLayoutRouter } from "./pane-layout/pane-layout";
 import { createPermissionsRouter } from "./permissions";
 import { createPluginsRouter } from "./plugins";
 import { createPortForwardsRouter } from "./port-forwards";
+import { createProjectDocsRouter } from "./project-docs";
 import { createResourceMetricsRouter } from "./resource-metrics";
 import { createResourceQuotaRouter } from "./resource-quota";
 import { createRingtoneRouter } from "./ringtone";
@@ -51,6 +52,7 @@ export const createAppRouter = (getWindow: () => BrowserWindow | null) => {
 		permissions: createPermissionsRouter(),
 		plugins: createPluginsRouter(),
 		portForwards: createPortForwardsRouter(),
+		projectDocs: createProjectDocsRouter(),
 		resourceMetrics: createResourceMetricsRouter(),
 		resourceQuota: createResourceQuotaRouter(),
 		localWebApps: createLocalWebAppsRouter(),
