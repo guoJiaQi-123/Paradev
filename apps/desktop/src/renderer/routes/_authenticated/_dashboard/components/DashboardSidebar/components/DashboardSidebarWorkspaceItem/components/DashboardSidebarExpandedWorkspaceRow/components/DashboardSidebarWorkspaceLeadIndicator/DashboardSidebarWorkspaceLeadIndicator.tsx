@@ -52,7 +52,7 @@ function pickLead({
 	if (workspaceStatus === "working") {
 		return {
 			leadKind: "working",
-			lead: <WaveSpinner className="text-foreground/80" />,
+			lead: <WaveSpinner className="text-highlight" />,
 		};
 	}
 	if (workspaceStatus) {

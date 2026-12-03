@@ -10,6 +10,7 @@ export type TextShimmerProps = {
 	duration?: number;
 	spread?: number;
 	variant?: "tool" | "text";
+	tone?: "default" | "highlight";
 };
 
 const ShimmerComponent = ({
@@ -19,6 +20,7 @@ const ShimmerComponent = ({
 	duration = 2,
 	spread = 2,
 	variant = "tool",
+	tone = "default",
 }: TextShimmerProps) => (
 	<Component
 		className={cn(
@@ -26,8 +28,10 @@ const ShimmerComponent = ({
 				? "m-0 inline-flex h-4 items-center leading-none"
 				: "inline-block",
 			className,
-			"relative text-[color-mix(in_oklab,var(--color-foreground)_40%,transparent)]",
-			"motion-reduce:text-muted-foreground",
+			"relative",
+			tone === "highlight"
+				? "text-[color-mix(in_oklab,var(--color-highlight)_55%,transparent)] motion-reduce:text-highlight"
+				: "text-[color-mix(in_oklab,var(--color-foreground)_40%,transparent)] motion-reduce:text-muted-foreground",
 		)}
 		style={
 			{
@@ -45,7 +49,8 @@ const ShimmerComponent = ({
 			<span
 				data-text={children}
 				className={cn(
-					"size-full animate-shimmer-text overflow-hidden text-foreground [text-overflow:inherit] before:content-[attr(data-text)]",
+					"size-full animate-shimmer-text overflow-hidden [text-overflow:inherit] before:content-[attr(data-text)]",
+					tone === "highlight" ? "text-highlight" : "text-foreground",
 					variant === "tool" ? "flex items-center" : "block",
 				)}
 			/>

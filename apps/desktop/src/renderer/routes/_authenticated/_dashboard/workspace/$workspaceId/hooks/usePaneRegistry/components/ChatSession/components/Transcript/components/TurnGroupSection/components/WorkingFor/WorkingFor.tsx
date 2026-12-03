@@ -75,6 +75,7 @@ export function WorkingFor({
 				<Shimmer
 					className="min-w-0 truncate"
 					duration={CLOCK_SWEEP_SECONDS}
+					tone="highlight"
 					variant="text"
 				>
 					{label}
@@ -85,7 +86,8 @@ export function WorkingFor({
 			{onToggle && (
 				<ChevronRight
 					className={cn(
-						"size-3.5 shrink-0 text-foreground/45 transition-transform",
+						"size-3.5 shrink-0 transition-transform",
+						ticking ? "text-highlight/70" : "text-foreground/45",
 						expanded && "rotate-90",
 					)}
 				/>
