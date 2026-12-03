@@ -13,6 +13,7 @@ import {
 	Clock,
 	ExternalLink,
 	Folder,
+	GripVertical,
 	Link2,
 	ListTree,
 	Loader2,
@@ -169,6 +170,12 @@ export function DailyPlanPage() {
 		null,
 	);
 	const [subtaskDraft, setSubtaskDraft] = useState("");
+	const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
+	const [dragOverTarget, setDragOverTarget] = useState<
+		| { kind: "item"; itemId: string; position: "before" | "after" }
+		| { kind: "group"; priority: PlanPriority }
+		| null
+	>(null);
 
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -932,6 +939,39 @@ export function DailyPlanPage() {
 		compact = false,
 		carryFromDate?: string,
 	) => {
+		const moveItem = (
+			draggedId: string,
+			dropTarget:
+				| { kind: "item"; itemId: string; position: "before" | "after" }
+				| { kind: "group"; priority: PlanPriority },
+		) => {
+			onUpdateItems((prev) => {
+				const dragged = prev.find((it) => it.id === draggedId);
+				if (!dragged) return prev;
+				if (dropTarget.kind === "item" && dropTarget.itemId === draggedId) {
+					return prev;
+				}
+				const rest = prev.filter((it) => it.id !== draggedId);
+				if (dropTarget.kind === "group") {
+					return [...rest, { ...dragged, priority: dropTarget.priority }];
+				}
+				const targetIdx = rest.findIndex((it) => it.id === dropTarget.itemId);
+				if (targetIdx === -1) return prev;
+				const targetItem = rest[targetIdx];
+				const updatedDragged: PlanItem = {
+					...dragged,
+					priority: targetItem ? targetItem.priority : dragged.priority,
+				};
+				const insertAt =
+					dropTarget.position === "before" ? targetIdx : targetIdx + 1;
+				return [
+					...rest.slice(0, insertAt),
+					updatedDragged,
+					...rest.slice(insertAt),
+				];
+			});
+		};
+
 		const addNew = () => {
 			const title = newTitle.trim();
 			if (!title) return;
@@ -1068,8 +1108,48 @@ export function DailyPlanPage() {
 							</div>
 
 							{group.length === 0 ? (
-								<div className="rounded-md border border-dashed border-border/50 px-3 py-2 text-xs text-muted-foreground/50">
-									暂无 {prio} 目标
+								<div
+									onDragOver={(e) => {
+										if (!draggingItemId) return;
+										e.preventDefault();
+										e.dataTransfer.dropEffect = "move";
+										if (
+											dragOverTarget?.kind !== "group" ||
+											dragOverTarget.priority !== prio
+										) {
+											setDragOverTarget({ kind: "group", priority: prio });
+										}
+									}}
+									onDragLeave={() => {
+										if (
+											dragOverTarget?.kind === "group" &&
+											dragOverTarget.priority === prio
+										) {
+											setDragOverTarget(null);
+										}
+									}}
+									onDrop={(e) => {
+										e.preventDefault();
+										const draggedId =
+											draggingItemId || e.dataTransfer.getData("text/plain");
+										if (draggedId) {
+											moveItem(draggedId, { kind: "group", priority: prio });
+										}
+										setDraggingItemId(null);
+										setDragOverTarget(null);
+									}}
+									className={cn(
+										"rounded-md border border-dashed px-3 py-2 text-xs transition-colors",
+										dragOverTarget?.kind === "group" &&
+											dragOverTarget.priority === prio
+											? "border-sky-400 bg-sky-500/10 text-sky-300"
+											: "border-border/50 text-muted-foreground/50",
+									)}
+								>
+									{dragOverTarget?.kind === "group" &&
+									dragOverTarget.priority === prio
+										? `松开以移入 ${prio}`
+										: `暂无 ${prio} 目标`}
 								</div>
 							) : (
 								<div className="space-y-1.5">
@@ -1077,6 +1157,15 @@ export function DailyPlanPage() {
 										const isEditing = editingItemId === item.id;
 										const isLinking = linkingItemId === item.id;
 										const isAddingSub = addingSubtaskForId === item.id;
+										const isBeingDragged = draggingItemId === item.id;
+										const isDropBefore =
+											dragOverTarget?.kind === "item" &&
+											dragOverTarget.itemId === item.id &&
+											dragOverTarget.position === "before";
+										const isDropAfter =
+											dragOverTarget?.kind === "item" &&
+											dragOverTarget.itemId === item.id &&
+											dragOverTarget.position === "after";
 										const subs = item.subtasks ?? [];
 										const subProg = subtaskProgress(item);
 										const linkedWorkspaces = getItemWorkspaces(item);
@@ -1100,9 +1189,86 @@ export function DailyPlanPage() {
 										return (
 											<div
 												key={item.id}
-												className="group rounded-lg border border-border/60 bg-muted/15 px-3 py-2 transition-colors hover:border-border"
+												draggable={!isEditing && !isAddingSub}
+												onDragStart={(e) => {
+													setDraggingItemId(item.id);
+													e.dataTransfer.effectAllowed = "move";
+													e.dataTransfer.setData("text/plain", item.id);
+												}}
+												onDragEnd={() => {
+													setDraggingItemId(null);
+													setDragOverTarget(null);
+												}}
+												onDragOver={(e) => {
+													if (!draggingItemId || draggingItemId === item.id) {
+														return;
+													}
+													e.preventDefault();
+													e.dataTransfer.dropEffect = "move";
+													const rect =
+														e.currentTarget.getBoundingClientRect();
+													const position: "before" | "after" =
+														e.clientY < rect.top + rect.height / 2
+															? "before"
+															: "after";
+													if (
+														dragOverTarget?.kind !== "item" ||
+														dragOverTarget.itemId !== item.id ||
+														dragOverTarget.position !== position
+													) {
+														setDragOverTarget({
+															kind: "item",
+															itemId: item.id,
+															position,
+														});
+													}
+												}}
+												onDragLeave={(e) => {
+													if (
+														!e.currentTarget.contains(
+															e.relatedTarget as Node | null,
+														) &&
+														dragOverTarget?.kind === "item" &&
+														dragOverTarget.itemId === item.id
+													) {
+														setDragOverTarget(null);
+													}
+												}}
+												onDrop={(e) => {
+													e.preventDefault();
+													const draggedId =
+														draggingItemId ||
+														e.dataTransfer.getData("text/plain");
+													if (draggedId && draggedId !== item.id) {
+														const rect =
+															e.currentTarget.getBoundingClientRect();
+														const position: "before" | "after" =
+															e.clientY < rect.top + rect.height / 2
+																? "before"
+																: "after";
+														moveItem(draggedId, {
+															kind: "item",
+															itemId: item.id,
+															position,
+														});
+													}
+													setDraggingItemId(null);
+													setDragOverTarget(null);
+												}}
+												className={cn(
+													"group rounded-lg border border-border/60 bg-muted/15 px-3 py-2 transition-all hover:border-border",
+													isBeingDragged && "opacity-45",
+													isDropBefore && "border-t-2 border-t-sky-400",
+													isDropAfter && "border-b-2 border-b-sky-400",
+												)}
 											>
-												<div className="flex items-start gap-2.5">
+												<div className="flex items-start gap-2">
+													<span
+														title="拖拽调整顺序或切换优先级分组"
+														className="mt-0.5 -ml-1 shrink-0 cursor-grab text-muted-foreground/35 transition-colors hover:text-muted-foreground active:cursor-grabbing group-hover:text-muted-foreground/70"
+													>
+														<GripVertical className="size-3.5" />
+													</span>
 													<button
 														type="button"
 														title="点击切换状态（待办 → 进行中 → 已完成）"
