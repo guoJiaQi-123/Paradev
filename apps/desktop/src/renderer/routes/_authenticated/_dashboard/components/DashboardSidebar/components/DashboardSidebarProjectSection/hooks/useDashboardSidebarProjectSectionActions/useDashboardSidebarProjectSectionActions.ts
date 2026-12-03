@@ -189,7 +189,7 @@ export function useDashboardSidebarProjectSectionActions({
 			openNewWorkspaceForHost(CLOUD_HOST_ID, project.id);
 			return;
 		}
-		openNewWorkspace(project.id);
+		openNewWorkspace(project.id, servingHostId ?? undefined);
 	};
 
 	// Menu action: list the worktrees git knows about that have no workspace
