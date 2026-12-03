@@ -1,5 +1,6 @@
 import { toast } from "@superset/ui/sonner";
 import { cn } from "@superset/ui/utils";
+import { useLiveQuery } from "@tanstack/react-db";
 import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
@@ -11,6 +12,7 @@ import {
 	Circle,
 	Clock,
 	ExternalLink,
+	Folder,
 	Link2,
 	ListTree,
 	Loader2,
@@ -26,6 +28,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { env } from "renderer/env.renderer";
+import { useHostProjects } from "renderer/hooks/host-projects/useHostProjects";
 import {
 	getTerminalAgentBindingsQueryKey,
 	type TerminalAgentBinding,
@@ -33,7 +36,13 @@ import {
 import { deriveTerminalAgentStatus } from "renderer/hooks/host-service/useTerminalAgentStatuses";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
 import { hostQueryFn } from "renderer/lib/hostQueryFn";
+import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
+import { useTagFolderWorkspaces } from "renderer/routes/_authenticated/providers/TagFolderWorkspacesProvider";
+import {
+	deriveTagFolders,
+	useTagFolderContext,
+} from "renderer/routes/_authenticated/utils/workspaceTagFolders";
 import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
 import { useNotificationStore } from "renderer/stores/notifications";
 import { MonthCalendarView } from "./MonthCalendarView";
@@ -49,6 +58,7 @@ import {
 	type MonthPlanRecord,
 	nextStatus,
 	PRIORITY_META,
+	type PlanGroupLink,
 	type PlanItem,
 	type PlanItemStatus,
 	type PlanPriority,
@@ -78,9 +88,32 @@ function apiUrl(path: string): string {
 
 export function DailyPlanPage() {
 	const navigate = useNavigate();
+	const collections = useCollections();
 	const { workspaces: allWorkspaces, cache: hostWorkspacesCache } =
 		useHostWorkspaces();
+	const { projects: hostProjects } = useHostProjects();
+	const { workspaces: tagFolderWorkspaces } = useTagFolderWorkspaces();
+	const tagFolderContext = useTagFolderContext();
 	const terminalSeenAt = useNotificationStore((state) => state.terminalSeenAt);
+
+	const { data: storedSidebarSections = [] } = useLiveQuery(
+		(q) =>
+			q
+				.from({ sidebarSections: collections.sidebarSections })
+				.orderBy(({ sidebarSections }) => sidebarSections.tabOrder, "asc")
+				.orderBy(({ sidebarSections }) => sidebarSections.sectionId, "asc")
+				.select(({ sidebarSections }) => ({
+					sectionId: sidebarSections.sectionId,
+					projectId: sidebarSections.projectId,
+					name: sidebarSections.name,
+					createdAt: sidebarSections.createdAt,
+					isCollapsed: sidebarSections.isCollapsed,
+					tabOrder: sidebarSections.tabOrder,
+					color: sidebarSections.color,
+					tag: sidebarSections.tag,
+				})),
+		[collections],
+	);
 
 	const [view, setView] = useState<PlanViewMode>("day");
 	const [date, setDate] = useState<string>(() => todayBeijing());
@@ -128,6 +161,7 @@ export function DailyPlanPage() {
 	const [newTitle, setNewTitle] = useState("");
 	const [newTomorrow, setNewTomorrow] = useState("");
 	const [linkingItemId, setLinkingItemId] = useState<string | null>(null);
+	const [expandedGroupKey, setExpandedGroupKey] = useState<string | null>(null);
 	const [editingItemId, setEditingItemId] = useState<string | null>(null);
 	const [editingTitle, setEditingTitle] = useState("");
 	const [editingNotes, setEditingNotes] = useState("");
@@ -664,6 +698,84 @@ export function DailyPlanPage() {
 		[allWorkspaces],
 	);
 
+	const projectNameById = useMemo(
+		() => new Map(hostProjects.map((p) => [p.projectKey, p.name])),
+		[hostProjects],
+	);
+
+	const liveFolders = useMemo(() => {
+		const derived = deriveTagFolders(
+			storedSidebarSections,
+			tagFolderWorkspaces,
+			tagFolderContext,
+		);
+		return derived.map((section) => {
+			const wsIds = tagFolderWorkspaces
+				.filter(
+					(ws) =>
+						ws.projectId === section.projectId &&
+						Array.isArray(ws.tags) &&
+						Boolean(section.tag) &&
+						ws.tags.includes(section.tag as string),
+				)
+				.map((ws) => ws.id);
+			return {
+				id: section.sectionId,
+				name: section.name,
+				tag: section.tag ?? null,
+				projectId: section.projectId,
+				projectName: projectNameById.get(section.projectId) ?? null,
+				workspaceIds: wsIds,
+			};
+		});
+	}, [
+		storedSidebarSections,
+		tagFolderWorkspaces,
+		tagFolderContext,
+		projectNameById,
+	]);
+
+	const liveFolderById = useMemo(
+		() => new Map(liveFolders.map((f) => [f.id, f])),
+		[liveFolders],
+	);
+
+	const resolveGroupWorkspaces = useCallback(
+		(group: PlanGroupLink): Array<{ id: string; name: string }> => {
+			const live =
+				liveFolderById.get(group.id) ??
+				(group.tag
+					? liveFolders.find(
+							(f) =>
+								f.tag === group.tag &&
+								(!group.projectId || f.projectId === group.projectId),
+						)
+					: undefined);
+			if (!live) return [];
+			return live.workspaceIds.map((id) => {
+				const ws = liveWorkspaceById.get(id);
+				return { id, name: ws?.name || ws?.branch || "工作区" };
+			});
+		},
+		[liveFolderById, liveFolders, liveWorkspaceById],
+	);
+
+	const resolveGroupName = useCallback(
+		(group: PlanGroupLink): string => {
+			const live =
+				liveFolderById.get(group.id) ??
+				(group.tag
+					? liveFolders.find(
+							(f) =>
+								f.tag === group.tag &&
+								(!group.projectId || f.projectId === group.projectId),
+						)
+					: undefined);
+			return live?.name || group.name || "未命名分组";
+		},
+		[liveFolderById, liveFolders],
+	);
+
 	const resolveWorkspaceName = useCallback(
 		(workspaceId: string, fallback: string): string => {
 			const live = liveWorkspaceById.get(workspaceId);
@@ -674,22 +786,20 @@ export function DailyPlanPage() {
 
 	const allLinkedWorkspaceIdsForStatus = useMemo(() => {
 		const ids = new Set<string>();
-		for (const it of dayPlan?.items ?? []) {
+		const collectItem = (it: PlanItem) => {
 			for (const w of getItemWorkspaces(it)) ids.add(w.id);
-		}
-		for (const it of weekPlan?.items ?? []) {
-			for (const w of getItemWorkspaces(it)) ids.add(w.id);
-		}
-		for (const d of dailySummaries) {
-			for (const it of d.items) {
-				for (const w of getItemWorkspaces(it)) ids.add(w.id);
+			for (const g of it.groups ?? []) {
+				for (const gw of resolveGroupWorkspaces(g)) ids.add(gw.id);
 			}
+		};
+		for (const it of dayPlan?.items ?? []) collectItem(it);
+		for (const it of weekPlan?.items ?? []) collectItem(it);
+		for (const d of dailySummaries) {
+			for (const it of d.items) collectItem(it);
 		}
-		for (const it of monthPlan?.items ?? []) {
-			for (const w of getItemWorkspaces(it)) ids.add(w.id);
-		}
+		for (const it of monthPlan?.items ?? []) collectItem(it);
 		return [...ids];
-	}, [dayPlan, weekPlan, dailySummaries, monthPlan]);
+	}, [dayPlan, weekPlan, dailySummaries, monthPlan, resolveGroupWorkspaces]);
 
 	const bindingQueries = useQueries({
 		queries: allLinkedWorkspaceIdsForStatus.map((wsId) => {
@@ -741,12 +851,17 @@ export function DailyPlanPage() {
 			for (const w of getItemWorkspaces(it)) {
 				set.add(w.id);
 			}
+			for (const g of it.groups ?? []) {
+				for (const gw of resolveGroupWorkspaces(g)) {
+					set.add(gw.id);
+				}
+			}
 		}
 		for (const u of dayPlan?.unplanned ?? []) {
 			if (u.workspaceId) set.add(u.workspaceId);
 		}
 		return set;
-	}, [dayPlan]);
+	}, [dayPlan, resolveGroupWorkspaces]);
 
 	const activeWorkspacesOnDay = useMemo(() => {
 		return allWorkspaces
@@ -965,13 +1080,22 @@ export function DailyPlanPage() {
 										const subs = item.subtasks ?? [];
 										const subProg = subtaskProgress(item);
 										const linkedWorkspaces = getItemWorkspaces(item);
+										const linkedGroups = item.groups ?? [];
 										const linkedIdSet = new Set(
 											linkedWorkspaces.map((w) => w.id),
+										);
+										const linkedGroupIdSet = new Set(
+											linkedGroups.map((g) => g.id),
 										);
 										const availableWorkspacesToLink =
 											recentWorkspacesForLink.filter(
 												(ws) => !linkedIdSet.has(ws.id),
 											);
+										const availableGroupsToLink = liveFolders.filter(
+											(f) => !linkedGroupIdSet.has(f.id),
+										);
+										const hasAnyLink =
+											linkedWorkspaces.length > 0 || linkedGroups.length > 0;
 
 										return (
 											<div
@@ -1238,8 +1362,105 @@ export function DailyPlanPage() {
 															</div>
 														)}
 
-														{/* Action bar & linked workspaces */}
+														{/* Action bar & linked groups / workspaces */}
 														<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+															{linkedGroups.map((grp) => {
+																const liveGroupName = resolveGroupName(grp);
+																const groupWorkspaces =
+																	resolveGroupWorkspaces(grp);
+																const hasWorking = groupWorkspaces.some(
+																	(gw) =>
+																		workspaceActivityById.get(gw.id) ===
+																		"working",
+																);
+																const hasPermission = groupWorkspaces.some(
+																	(gw) =>
+																		workspaceActivityById.get(gw.id) ===
+																		"permission",
+																);
+																const gKey = `${item.id}::${grp.id}`;
+																const isGroupExpanded =
+																	expandedGroupKey === gKey;
+																return (
+																	<span
+																		key={grp.id}
+																		title={`分组：${liveGroupName}（含 ${groupWorkspaces.length} 个工作区）`}
+																		className={cn(
+																			"inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition-all",
+																			hasWorking
+																				? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]"
+																				: hasPermission
+																					? "border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
+																					: "border-sky-500/35 bg-sky-500/12 text-sky-300",
+																		)}
+																	>
+																		<button
+																			type="button"
+																			onClick={() =>
+																				setExpandedGroupKey(
+																					isGroupExpanded ? null : gKey,
+																				)
+																			}
+																			className="inline-flex items-center gap-1.5 hover:underline"
+																		>
+																			{hasWorking || hasPermission ? (
+																				<span className="relative flex size-2 shrink-0">
+																					<span
+																						className={cn(
+																							"absolute inline-flex h-full w-full animate-ping rounded-full opacity-75",
+																							hasWorking
+																								? "bg-emerald-400"
+																								: "bg-amber-400",
+																						)}
+																					/>
+																					<span
+																						className={cn(
+																							"relative inline-flex size-2 rounded-full",
+																							hasWorking
+																								? "bg-emerald-400"
+																								: "bg-amber-400",
+																						)}
+																					/>
+																				</span>
+																			) : (
+																				<Folder className="size-3 shrink-0" />
+																			)}
+																			<span className="max-w-[180px] truncate">
+																				{liveGroupName}
+																			</span>
+																			<span className="font-mono text-[10px] opacity-80">
+																				({groupWorkspaces.length})
+																			</span>
+																			{hasWorking && (
+																				<Loader2 className="size-2.5 shrink-0 animate-spin text-emerald-300" />
+																			)}
+																		</button>
+																		<button
+																			type="button"
+																			title="解除此分组关联"
+																			onClick={() =>
+																				onUpdateItems((prev) =>
+																					prev.map((x) =>
+																						x.id === item.id
+																							? {
+																									...x,
+																									groups: (
+																										x.groups ?? []
+																									).filter(
+																										(g) => g.id !== grp.id,
+																									),
+																								}
+																							: x,
+																					),
+																				)
+																			}
+																			className="ml-0.5 opacity-70 hover:opacity-100"
+																		>
+																			<Unlink className="size-2.5" />
+																		</button>
+																	</span>
+																);
+															})}
 															{linkedWorkspaces.map((ws) => {
 																const liveName = resolveWorkspaceName(
 																	ws.id,
@@ -1265,7 +1486,7 @@ export function DailyPlanPage() {
 																				? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]"
 																				: isPermission
 																					? "border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
-																					: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+																					: "border-sky-500/35 bg-sky-500/12 text-sky-300",
 																		)}
 																	>
 																		<button
@@ -1336,9 +1557,7 @@ export function DailyPlanPage() {
 															>
 																<Play className="size-2.5 fill-current" />
 																<span>
-																	{linkedWorkspaces.length > 0
-																		? "+ 新建执行"
-																		: "去执行"}
+																	{hasAnyLink ? "+ 新建执行" : "去执行"}
 																</span>
 															</button>
 															<button
@@ -1350,9 +1569,7 @@ export function DailyPlanPage() {
 															>
 																<Link2 className="size-3" />
 																<span>
-																	{linkedWorkspaces.length > 0
-																		? "+ 关联"
-																		: "关联工作区"}
+																	{hasAnyLink ? "+ 关联" : "关联工作区/分组"}
 																</span>
 															</button>
 															<button
@@ -1400,8 +1617,151 @@ export function DailyPlanPage() {
 															)}
 														</div>
 
+														{/* Expanded workspaces inside a bound group */}
+														{linkedGroups.map((grp) => {
+															const gKey = `${item.id}::${grp.id}`;
+															if (expandedGroupKey !== gKey) return null;
+															const groupWorkspaces =
+																resolveGroupWorkspaces(grp);
+															return (
+																<div
+																	key={`exp-${grp.id}`}
+																	className="mt-2 space-y-1 rounded-md border border-border/60 bg-background/70 p-2"
+																>
+																	<div className="flex items-center justify-between text-[10px] text-muted-foreground">
+																		<span className="inline-flex items-center gap-1">
+																			<Folder className="size-3" />
+																			分组「{resolveGroupName(grp)}」内的工作区
+																		</span>
+																		<button
+																			type="button"
+																			onClick={() => setExpandedGroupKey(null)}
+																			className="hover:text-foreground"
+																		>
+																			收起
+																		</button>
+																	</div>
+																	{groupWorkspaces.length === 0 ? (
+																		<div className="text-[11px] text-muted-foreground/70">
+																			该分组下暂无工作区
+																		</div>
+																	) : (
+																		<div className="flex flex-wrap gap-1">
+																			{groupWorkspaces.map((gw) => {
+																				const act =
+																					workspaceActivityById.get(gw.id) ??
+																					"idle";
+																				const isWorking = act === "working";
+																				const isPerm = act === "permission";
+																				return (
+																					<button
+																						key={gw.id}
+																						type="button"
+																						onClick={() =>
+																							handleOpenWorkspace(gw.id)
+																						}
+																						className={cn(
+																							"inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition-colors hover:underline",
+																							isWorking
+																								? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+																								: isPerm
+																									? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+																									: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+																						)}
+																					>
+																						{(isWorking || isPerm) && (
+																							<span className="relative flex size-1.5 shrink-0">
+																								<span
+																									className={cn(
+																										"absolute inline-flex h-full w-full animate-ping rounded-full opacity-75",
+																										isWorking
+																											? "bg-emerald-400"
+																											: "bg-amber-400",
+																									)}
+																								/>
+																								<span
+																									className={cn(
+																										"relative inline-flex size-1.5 rounded-full",
+																										isWorking
+																											? "bg-emerald-400"
+																											: "bg-amber-400",
+																									)}
+																								/>
+																							</span>
+																						)}
+																						<span className="max-w-[200px] truncate">
+																							{gw.name}
+																						</span>
+																						{isWorking && (
+																							<Loader2 className="size-2.5 animate-spin text-emerald-300" />
+																						)}
+																					</button>
+																				);
+																			})}
+																		</div>
+																	)}
+																</div>
+															);
+														})}
+
 														{isLinking && (
-															<div className="mt-2 max-h-40 overflow-y-auto rounded-md border border-border bg-popover p-1">
+															<div className="mt-2 max-h-52 overflow-y-auto rounded-md border border-border bg-popover p-1">
+																{availableGroupsToLink.length > 0 && (
+																	<div className="mb-1">
+																		<div className="px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+																			分组（自动包含组内全部工作区）
+																		</div>
+																		{availableGroupsToLink.map((folder) => (
+																			<button
+																				key={folder.id}
+																				type="button"
+																				onClick={() => {
+																					onUpdateItems((prev) =>
+																						prev.map((x) => {
+																							if (x.id !== item.id) return x;
+																							const nextGroups: PlanGroupLink[] =
+																								[
+																									...(x.groups ?? []),
+																									{
+																										id: folder.id,
+																										name: folder.name,
+																										tag: folder.tag,
+																										projectId: folder.projectId,
+																									},
+																								];
+																							return {
+																								...x,
+																								groups: nextGroups,
+																								status:
+																									x.status === "todo"
+																										? "in_progress"
+																										: x.status,
+																							};
+																						}),
+																					);
+																					setLinkingItemId(null);
+																				}}
+																				className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs text-foreground/90 hover:bg-fill-hover"
+																			>
+																				<span className="inline-flex min-w-0 items-center gap-1.5">
+																					<Folder className="size-3 shrink-0 text-sky-400" />
+																					<span className="truncate">
+																						{folder.name}
+																					</span>
+																				</span>
+																				<span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+																					{folder.projectName
+																						? `${folder.projectName} · `
+																						: ""}
+																					{folder.workspaceIds.length}
+																				</span>
+																			</button>
+																		))}
+																	</div>
+																)}
+																<div className="px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
+																	单个工作区
+																</div>
 																{availableWorkspacesToLink.length === 0 ? (
 																	<div className="px-2 py-1 text-xs text-muted-foreground">
 																		暂无更多可关联工作区

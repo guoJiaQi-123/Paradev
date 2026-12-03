@@ -21,6 +21,13 @@ export interface PlanWorkspaceLink {
 	name: string;
 }
 
+export interface PlanGroupLink {
+	id: string;
+	name: string;
+	tag?: string | null;
+	projectId?: string | null;
+}
+
 export interface PlanItem {
 	id: string;
 	priority: PlanPriority;
@@ -29,6 +36,7 @@ export interface PlanItem {
 	status: PlanItemStatus;
 	subtasks?: PlanSubtask[];
 	workspaces?: PlanWorkspaceLink[];
+	groups?: PlanGroupLink[];
 	workspaceId?: string | null;
 	workspaceName?: string | null;
 	projectName?: string | null;
@@ -925,6 +933,7 @@ export async function POST(req: NextRequest) {
 				done: isDone ? false : s.done,
 			})),
 			workspaces: existingLinks,
+			groups: body.item.groups ? [...body.item.groups] : undefined,
 			workspaceId: existingLinks[0]?.id ?? null,
 			workspaceName: existingLinks[0]?.name ?? null,
 			projectName: body.item.projectName ?? null,

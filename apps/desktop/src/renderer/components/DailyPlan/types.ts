@@ -13,6 +13,13 @@ export interface PlanWorkspaceLink {
 	name: string;
 }
 
+export interface PlanGroupLink {
+	id: string;
+	name: string;
+	tag?: string | null;
+	projectId?: string | null;
+}
+
 export type RecurringFrequency = "daily" | "weekdays" | "weekly";
 
 export interface RecurringRule {
@@ -35,6 +42,7 @@ export interface PlanItem {
 	status: PlanItemStatus;
 	subtasks?: PlanSubtask[];
 	workspaces?: PlanWorkspaceLink[];
+	groups?: PlanGroupLink[];
 	workspaceId?: string | null;
 	workspaceName?: string | null;
 	projectName?: string | null;

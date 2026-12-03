@@ -325,7 +325,7 @@ export function WeekBoardView({
 																			? "bg-emerald-500/25 text-emerald-200"
 																			: hasPermissionWs
 																				? "bg-amber-500/25 text-amber-200"
-																				: "bg-emerald-500/15 text-emerald-400 hover:text-emerald-300",
+																				: "bg-sky-500/15 text-sky-300 hover:text-sky-200",
 																	)}
 																>
 																	{hasWorkingWs || hasPermissionWs ? (
@@ -420,7 +420,7 @@ export function WeekBoardView({
 																					"inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.25 text-[10px] hover:underline",
 																					isRunning
 																						? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
-																						: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+																						: "border-sky-500/35 bg-sky-500/12 text-sky-300",
 																				)}
 																			>
 																				{isRunning ? (
