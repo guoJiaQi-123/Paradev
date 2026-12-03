@@ -568,14 +568,83 @@ export async function POST(req: NextRequest) {
 		action?: string;
 		view?: "day" | "week";
 		date?: string;
+		fromDate?: string;
+		toDate?: string;
 		weekKey?: string;
 		col?: "plan" | "review";
 		mode?: "append" | "replace" | null;
 		text?: string;
+		item?: PlanItem;
 	} | null;
 
 	if (!body?.action) {
 		return NextResponse.json({ error: "Missing action" }, { status: 400 });
+	}
+
+	if (body.action === "carry-to-next-day") {
+		const fromDate = body.fromDate || body.date || todayBeijing();
+		if (!isValidDateKey(fromDate) || !body.item?.title?.trim()) {
+			return NextResponse.json(
+				{ error: "Invalid fromDate or item" },
+				{ status: 400 },
+			);
+		}
+		const [y, m, d] = fromDate.split("-").map(Number);
+		const nextDt = new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + 1));
+		const toDate =
+			body.toDate && isValidDateKey(body.toDate)
+				? body.toDate
+				: formatDateUTC(nextDt);
+
+		const toPath = join(getPlanDataRoot(), "days", `${toDate}.json`);
+		const targetDay =
+			(await readJsonFile<DayPlanRecord>(toPath)) ?? emptyDayRecord(toDate);
+
+		const normalizedTitle = body.item.title.trim().toLowerCase();
+		const exists = targetDay.items.some(
+			(it) =>
+				it.status !== "dropped" &&
+				it.title.trim().toLowerCase() === normalizedTitle,
+		);
+		if (exists) {
+			return NextResponse.json({
+				ok: true,
+				alreadyExists: true,
+				toDate,
+				day: targetDay,
+			});
+		}
+
+		const nowIso = new Date().toISOString();
+		const carriedItem: PlanItem = {
+			id: `cont-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+			priority: body.item.priority,
+			title: body.item.title.trim(),
+			notes: body.item.notes,
+			status: body.item.status === "done" ? "todo" : body.item.status,
+			subtasks: (body.item.subtasks ?? []).map((s, idx) => ({
+				id: `sub-${Date.now().toString(36)}-${idx}`,
+				title: s.title,
+				done: s.done,
+			})),
+			workspaceId: body.item.workspaceId ?? null,
+			workspaceName: body.item.workspaceName ?? null,
+			projectName: body.item.projectName ?? null,
+			source: `延续自 ${fromDate}`,
+		};
+
+		const saved: DayPlanRecord = {
+			...targetDay,
+			items: [...targetDay.items, carriedItem],
+			updatedAt: nowIso,
+		};
+		await writeJsonAtomic(toPath, saved);
+		return NextResponse.json({
+			ok: true,
+			alreadyExists: false,
+			toDate,
+			day: saved,
+		});
 	}
 
 	if (body.action === "sync-lark") {

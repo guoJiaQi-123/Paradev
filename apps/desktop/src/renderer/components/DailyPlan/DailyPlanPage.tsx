@@ -285,6 +285,65 @@ export function DailyPlanPage() {
 		[navigate],
 	);
 
+	const handleCarryItemToNextDay = useCallback(
+		async (fromDate: string, item: PlanItem) => {
+			try {
+				const res = await fetch(apiUrl("/api/daily-plan"), {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						action: "carry-to-next-day",
+						fromDate,
+						item,
+					}),
+				});
+				const result = (await res.json()) as {
+					ok?: boolean;
+					alreadyExists?: boolean;
+					toDate?: string;
+					day?: DayPlanRecord;
+					error?: string;
+				};
+				if (!res.ok || !result.ok) {
+					toast.error(result.error ?? "平移到明天失败");
+					return;
+				}
+				const toDate = result.toDate ?? shiftDate(fromDate, 1);
+				if (result.day && view === "week") {
+					const nextDay = result.day;
+					setDailySummaries((prev) =>
+						prev.map((d) => {
+							if (d.date !== nextDay.date) return d;
+							const active = nextDay.items.filter(
+								(it) => it.status !== "dropped",
+							);
+							return {
+								...d,
+								total: active.length,
+								done: active.filter((it) => it.status === "done").length,
+								inProgress: active.filter((it) => it.status === "in_progress")
+									.length,
+								todo: active.filter((it) => it.status === "todo").length,
+								items: active,
+								record: nextDay,
+							};
+						}),
+					);
+				}
+				if (result.alreadyExists) {
+					toast.info(`该目标已在 ${toDate.slice(5)} 的计划中`);
+				} else {
+					toast.success(`已平移到明天（${toDate.slice(5)}），保留子目标与工作区关联`);
+				}
+			} catch (err) {
+				toast.error(
+					err instanceof Error ? `平移失败：${err.message}` : "平移失败",
+				);
+			}
+		},
+		[view],
+	);
+
 	const handleCarryOver = () => {
 		if (!dayPlan || carryOver.items.length === 0) return;
 		const existingTitles = new Set(
@@ -531,6 +590,7 @@ export function DailyPlanPage() {
 		items: PlanItem[],
 		onUpdateItems: (updater: (prev: PlanItem[]) => PlanItem[]) => void,
 		compact = false,
+		carryFromDate?: string,
 	) => {
 		const addNew = () => {
 			const title = newTitle.trim();
@@ -977,6 +1037,31 @@ export function DailyPlanPage() {
 																<ListTree className="size-3" />
 																<span>+ 子目标</span>
 															</button>
+															{carryFromDate && item.status !== "done" && (
+																<button
+																	type="button"
+																	title="将此目标（含子目标与工作区关联）平移到明天的计划中"
+																	onClick={() => {
+																		if (item.status === "todo") {
+																			onUpdateItems((prev) =>
+																				prev.map((x) =>
+																					x.id === item.id
+																						? { ...x, status: "in_progress" }
+																						: x,
+																				),
+																			);
+																		}
+																		void handleCarryItemToNextDay(
+																			carryFromDate,
+																			item,
+																		);
+																	}}
+																	className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-amber-400/90 transition-colors hover:bg-amber-500/15 hover:text-amber-300"
+																>
+																	<ArrowRight className="size-3" />
+																	<span>明天继续</span>
+																</button>
+															)}
 															{item.source && item.source !== "手动" && (
 																<span className="text-[10px] text-muted-foreground/70">
 																	· {item.source}
@@ -1266,6 +1351,9 @@ export function DailyPlanPage() {
 					dailySummaries={dailySummaries}
 					onPersistWeek={persistWeek}
 					onPersistDayRecord={persistDayFromWeekBoard}
+					onCarryToNextDay={(fromDate, item) =>
+						void handleCarryItemToNextDay(fromDate, item)
+					}
 					onOpenDay={(targetDate) => {
 						setDate(targetDate);
 						setView("day");
@@ -1314,8 +1402,12 @@ export function DailyPlanPage() {
 							</div>
 						)}
 
-						{renderGoalList(dayPlan.items, (updater) =>
-							persistDay({ ...dayPlan, items: updater(dayPlan.items) }, true),
+						{renderGoalList(
+							dayPlan.items,
+							(updater) =>
+								persistDay({ ...dayPlan, items: updater(dayPlan.items) }, true),
+							false,
+							dayPlan.date,
 						)}
 					</div>
 

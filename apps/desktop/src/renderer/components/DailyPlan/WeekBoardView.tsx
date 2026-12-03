@@ -1,5 +1,6 @@
 import { cn } from "@superset/ui/utils";
 import {
+	ArrowRight,
 	CheckCircle2,
 	ChevronDown,
 	Circle,
@@ -29,6 +30,7 @@ interface WeekBoardViewProps {
 	dailySummaries: DailySummary[];
 	onPersistWeek: (next: WeekPlanRecord, immediate?: boolean) => void;
 	onPersistDayRecord: (next: DayPlanRecord) => void;
+	onCarryToNextDay: (fromDate: string, item: PlanItem) => void;
 	onOpenDay: (date: string) => void;
 	onLaunchWorkspace: (item: PlanItem) => void;
 	onGenerateWeekReview: () => void;
@@ -43,6 +45,7 @@ export function WeekBoardView({
 	dailySummaries,
 	onPersistWeek,
 	onPersistDayRecord,
+	onCarryToNextDay,
 	onOpenDay,
 	onLaunchWorkspace,
 	onGenerateWeekReview,
@@ -297,6 +300,24 @@ export function WeekBoardView({
 														</div>
 
 														<div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+															{item.status !== "done" && (
+																<button
+																	type="button"
+																	title="明天继续（平移到下一天）"
+																	onClick={() => {
+																		if (item.status === "todo") {
+																			updateDayItem(day, item.id, (it) => ({
+																				...it,
+																				status: "in_progress",
+																			}));
+																		}
+																		onCarryToNextDay(day.date, item);
+																	}}
+																	className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-fill-hover hover:text-amber-300"
+																>
+																	<ArrowRight className="size-3" />
+																</button>
+															)}
 															<button
 																type="button"
 																title="去执行 / 打开工作区"
