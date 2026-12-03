@@ -15,6 +15,7 @@ import { useState } from "react";
 import {
 	type DailySummary,
 	type DayPlanRecord,
+	getItemWorkspaces,
 	makeId,
 	nextStatus,
 	PRIORITY_META,
@@ -32,7 +33,8 @@ interface WeekBoardViewProps {
 	onPersistDayRecord: (next: DayPlanRecord) => void;
 	onCarryToNextDay: (fromDate: string, item: PlanItem) => void;
 	onOpenDay: (date: string) => void;
-	onLaunchWorkspace: (item: PlanItem) => void;
+	onOpenWorkspace: (workspaceId: string) => void;
+	onLaunchNewWorkspaceForDayItem: (date: string, item: PlanItem) => void;
 	onGenerateWeekReview: () => void;
 	renderGoalList: (
 		items: PlanItem[],
@@ -47,7 +49,8 @@ export function WeekBoardView({
 	onPersistDayRecord,
 	onCarryToNextDay,
 	onOpenDay,
-	onLaunchWorkspace,
+	onOpenWorkspace,
+	onLaunchNewWorkspaceForDayItem,
 	onGenerateWeekReview,
 	renderGoalList,
 }: WeekBoardViewProps) {
@@ -218,6 +221,7 @@ export function WeekBoardView({
 										day.items.map((item) => {
 											const meta = PRIORITY_META[item.priority];
 											const subProg = subtaskProgress(item);
+											const linkedList = getItemWorkspaces(item);
 											const isExpanded = expandedCardId === item.id;
 											return (
 												<div
@@ -287,14 +291,25 @@ export function WeekBoardView({
 																	子目标 {subProg.done}/{subProg.total}
 																</button>
 															)}
-															{item.workspaceId && (
+															{linkedList.length > 0 && (
 																<button
 																	type="button"
-																	title={item.workspaceName || "打开工作区"}
-																	onClick={() => onLaunchWorkspace(item)}
-																	className="inline-flex items-center text-emerald-400 hover:text-emerald-300"
+																	title={linkedList.map((w) => w.name).join(" / ")}
+																	onClick={() => {
+																		if (linkedList.length === 1) {
+																			onOpenWorkspace(linkedList[0].id);
+																		} else {
+																			setExpandedCardId(
+																				isExpanded ? null : item.id,
+																			);
+																		}
+																	}}
+																	className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1 py-0.2 font-mono text-[9px] text-emerald-400 hover:text-emerald-300"
 																>
-																	<Link2 className="size-3" />
+																	<Link2 className="size-2.5" />
+																	{linkedList.length > 1 && (
+																		<span>{linkedList.length}</span>
+																	)}
 																</button>
 															)}
 														</div>
@@ -320,8 +335,10 @@ export function WeekBoardView({
 															)}
 															<button
 																type="button"
-																title="去执行 / 打开工作区"
-																onClick={() => onLaunchWorkspace(item)}
+																title="新建工作区去执行（自动绑定此目标）"
+																onClick={() =>
+																	onLaunchNewWorkspaceForDayItem(day.date, item)
+																}
 																className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-fill-hover hover:text-foreground"
 															>
 																<Play className="size-2.5 fill-current" />
@@ -339,9 +356,24 @@ export function WeekBoardView({
 														</div>
 													</div>
 
-													{/* Expanded inline subtasks */}
+													{/* Expanded linked workspaces + inline subtasks */}
 													{isExpanded && (
 														<div className="mt-2 space-y-1 border-t border-border/40 pt-1.5 pl-1">
+															{linkedList.length > 0 && (
+																<div className="flex flex-wrap gap-1 pb-1">
+																	{linkedList.map((ws) => (
+																		<button
+																			key={ws.id}
+																			type="button"
+																			onClick={() => onOpenWorkspace(ws.id)}
+																			className="inline-flex max-w-full items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.25 text-[10px] text-emerald-300 hover:underline"
+																		>
+																			<Link2 className="size-2.5 shrink-0" />
+																			<span className="truncate">{ws.name}</span>
+																		</button>
+																	))}
+																</div>
+															)}
 															{(item.subtasks ?? []).map((sub) => (
 																<div
 																	key={sub.id}

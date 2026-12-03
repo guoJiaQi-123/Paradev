@@ -7,6 +7,7 @@ import { CLOUD_HOST_ID } from "@superset/shared/host-routing";
 import { toast } from "@superset/ui/sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { env } from "renderer/env.renderer";
 import { useActiveOrganizationId } from "renderer/hooks/useActiveOrganizationId";
 import { useMatchRoute } from "renderer/hooks/useMatchRoute";
 import { useResolveOpenAsChat } from "renderer/hooks/useResolveOpenAsChat";
@@ -227,6 +228,27 @@ export function useSubmitWorkspace(
 							modeId: isSelectedAgent ? selectedMode : null,
 						},
 					);
+					const cloudPlanTarget = draft.planLinkTarget;
+					if (cloudPlanTarget) {
+						void fetch(
+							`${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/daily-plan`,
+							{
+								method: "POST",
+								headers: { "Content-Type": "application/json" },
+								body: JSON.stringify({
+									action: "link-workspace",
+									view: cloudPlanTarget.view,
+									key: cloudPlanTarget.key,
+									itemId: cloudPlanTarget.itemId,
+									workspace: {
+										id: created.id,
+										name:
+											workspaceName || cloudPlanTarget.itemTitle || "新建工作区",
+									},
+								}),
+							},
+						).catch(() => {});
+					}
 					if (ignoreDraft) closeModal();
 					else closeAndResetDraft();
 					void navigate({
@@ -366,6 +388,10 @@ export function useSubmitWorkspace(
 				usePromptHistoryStore.getState().recordPrompt(trimmedPrompt);
 			}
 
+			const planLinkTarget = draft.planLinkTarget;
+			const planWorkspaceLabel =
+				workspaceName || planLinkTarget?.itemTitle || "新建工作区";
+
 			closeAndResetDraft();
 			const { completed } = submit({ hostId, snapshot });
 			void navigate({
@@ -386,6 +412,26 @@ export function useSubmitWorkspace(
 
 			void completed.then((outcome) => {
 				if (!outcome.ok) return;
+
+				if (planLinkTarget) {
+					void fetch(
+						`${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/daily-plan`,
+						{
+							method: "POST",
+							headers: { "Content-Type": "application/json" },
+							body: JSON.stringify({
+								action: "link-workspace",
+								view: planLinkTarget.view,
+								key: planLinkTarget.key,
+								itemId: planLinkTarget.itemId,
+								workspace: {
+									id: outcome.workspaceId,
+									name: planWorkspaceLabel,
+								},
+							}),
+						},
+					).catch(() => {});
+				}
 
 				// The server can resolve the optimistic workspace to a different
 				// canonical id; follow it only if we're still on the optimistic route.

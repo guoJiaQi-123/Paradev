@@ -8,6 +8,11 @@ export interface PlanSubtask {
 	done: boolean;
 }
 
+export interface PlanWorkspaceLink {
+	id: string;
+	name: string;
+}
+
 export interface PlanItem {
 	id: string;
 	priority: PlanPriority;
@@ -15,10 +20,34 @@ export interface PlanItem {
 	notes?: string;
 	status: PlanItemStatus;
 	subtasks?: PlanSubtask[];
+	workspaces?: PlanWorkspaceLink[];
 	workspaceId?: string | null;
 	workspaceName?: string | null;
 	projectName?: string | null;
 	source?: string;
+}
+
+export function getItemWorkspaces(item: PlanItem): PlanWorkspaceLink[] {
+	const list: PlanWorkspaceLink[] = [...(item.workspaces ?? [])];
+	if (item.workspaceId && !list.some((w) => w.id === item.workspaceId)) {
+		list.push({
+			id: item.workspaceId,
+			name: item.workspaceName || "已关联工作区",
+		});
+	}
+	return list;
+}
+
+export function withItemWorkspaces(
+	item: PlanItem,
+	workspaces: PlanWorkspaceLink[],
+): PlanItem {
+	return {
+		...item,
+		workspaces,
+		workspaceId: workspaces[0]?.id ?? null,
+		workspaceName: workspaces[0]?.name ?? null,
+	};
 }
 
 export interface UnplannedItem {

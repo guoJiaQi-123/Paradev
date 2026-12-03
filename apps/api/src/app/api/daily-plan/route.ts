@@ -16,6 +16,11 @@ export interface PlanSubtask {
 	done: boolean;
 }
 
+export interface PlanWorkspaceLink {
+	id: string;
+	name: string;
+}
+
 export interface PlanItem {
 	id: string;
 	priority: PlanPriority;
@@ -23,6 +28,7 @@ export interface PlanItem {
 	notes?: string;
 	status: PlanItemStatus;
 	subtasks?: PlanSubtask[];
+	workspaces?: PlanWorkspaceLink[];
 	workspaceId?: string | null;
 	workspaceName?: string | null;
 	projectName?: string | null;
@@ -566,7 +572,8 @@ export async function PUT(req: NextRequest) {
 export async function POST(req: NextRequest) {
 	const body = (await req.json().catch(() => null)) as {
 		action?: string;
-		view?: "day" | "week";
+		view?: "day" | "week" | "month";
+		key?: string;
 		date?: string;
 		fromDate?: string;
 		toDate?: string;
@@ -575,10 +582,83 @@ export async function POST(req: NextRequest) {
 		mode?: "append" | "replace" | null;
 		text?: string;
 		item?: PlanItem;
+		itemId?: string;
+		workspace?: PlanWorkspaceLink;
 	} | null;
 
 	if (!body?.action) {
 		return NextResponse.json({ error: "Missing action" }, { status: 400 });
+	}
+
+	if (body.action === "link-workspace") {
+		const targetView = body.view || "day";
+		const key = body.key || body.date || "";
+		const itemId = body.itemId || "";
+		const ws = body.workspace;
+		if (!key || !itemId || !ws?.id) {
+			return NextResponse.json(
+				{ error: "Missing key, itemId or workspace" },
+				{ status: 400 },
+			);
+		}
+		const folder =
+			targetView === "week"
+				? "weeks"
+				: targetView === "month"
+					? "months"
+					: "days";
+		const validKey =
+			targetView === "week"
+				? isValidWeekKey(key)
+				: targetView === "month"
+					? isValidMonthKey(key)
+					: isValidDateKey(key);
+		if (!validKey) {
+			return NextResponse.json({ error: "Invalid key" }, { status: 400 });
+		}
+		const filePath = join(getPlanDataRoot(), folder, `${key}.json`);
+		const record = await readJsonFile<
+			DayPlanRecord | WeekPlanRecord | MonthPlanRecord
+		>(filePath);
+		if (!record) {
+			return NextResponse.json({ error: "Plan record not found" }, { status: 404 });
+		}
+
+		let found = false;
+		const nextItems = record.items.map((it) => {
+			if (it.id !== itemId) return it;
+			found = true;
+			const existing: PlanWorkspaceLink[] = [...(it.workspaces ?? [])];
+			if (
+				it.workspaceId &&
+				!existing.some((entry) => entry.id === it.workspaceId)
+			) {
+				existing.push({
+					id: it.workspaceId,
+					name: it.workspaceName || "已关联工作区",
+				});
+			}
+			if (!existing.some((entry) => entry.id === ws.id)) {
+				existing.push({ id: ws.id, name: ws.name || "新建工作区" });
+			}
+			return {
+				...it,
+				workspaces: existing,
+				workspaceId: existing[0]?.id ?? null,
+				workspaceName: existing[0]?.name ?? null,
+				status: it.status === "todo" ? ("in_progress" as const) : it.status,
+			};
+		});
+		if (!found) {
+			return NextResponse.json({ error: "Plan item not found" }, { status: 404 });
+		}
+		const saved = {
+			...record,
+			items: nextItems,
+			updatedAt: new Date().toISOString(),
+		};
+		await writeJsonAtomic(filePath, saved);
+		return NextResponse.json({ ok: true, record: saved });
 	}
 
 	if (body.action === "carry-to-next-day") {
@@ -616,6 +696,18 @@ export async function POST(req: NextRequest) {
 		}
 
 		const nowIso = new Date().toISOString();
+		const existingLinks: PlanWorkspaceLink[] = [
+			...(body.item.workspaces ?? []),
+		];
+		if (
+			body.item.workspaceId &&
+			!existingLinks.some((w) => w.id === body.item?.workspaceId)
+		) {
+			existingLinks.push({
+				id: body.item.workspaceId,
+				name: body.item.workspaceName || "已关联工作区",
+			});
+		}
 		const carriedItem: PlanItem = {
 			id: `cont-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
 			priority: body.item.priority,
@@ -627,8 +719,9 @@ export async function POST(req: NextRequest) {
 				title: s.title,
 				done: s.done,
 			})),
-			workspaceId: body.item.workspaceId ?? null,
-			workspaceName: body.item.workspaceName ?? null,
+			workspaces: existingLinks,
+			workspaceId: existingLinks[0]?.id ?? null,
+			workspaceName: existingLinks[0]?.name ?? null,
 			projectName: body.item.projectName ?? null,
 			source: `延续自 ${fromDate}`,
 		};

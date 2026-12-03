@@ -29,6 +29,13 @@ export type BaseBranchSource = "local" | "remote-tracking";
 /** Worktree: its own checkout and branch. Local: the project's checkout as is. */
 export type WorkspaceCheckout = "worktree" | "local";
 
+export interface PlanLinkTarget {
+	view: "day" | "week" | "month";
+	key: string;
+	itemId: string;
+	itemTitle: string;
+}
+
 export interface NewWorkspaceDraft {
 	selectedProjectId: string | null;
 	/** `owner/name`, so the pick can follow its repository to another host. */
@@ -51,6 +58,8 @@ export interface NewWorkspaceDraft {
 	branchNameFromProvider: boolean;
 	selectedAgentId: string | null;
 	promptAttachments: PromptInputAttachment[];
+	/** Originating daily/weekly/monthly plan goal to auto-bind once created. */
+	planLinkTarget?: PlanLinkTarget | null;
 }
 
 interface NewWorkspaceDraftState extends NewWorkspaceDraft {
@@ -77,6 +86,7 @@ function buildInitialDraft(): NewWorkspaceDraft {
 		branchNameFromProvider: false,
 		selectedAgentId: null,
 		promptAttachments: [],
+		planLinkTarget: null,
 	};
 }
 

@@ -32,6 +32,7 @@ import {
 	formatDayLabel,
 	formatMonthLabel,
 	getIsoWeekKey,
+	getItemWorkspaces,
 	makeId,
 	type MonthDaySummary,
 	type MonthPlanRecord,
@@ -47,6 +48,7 @@ import {
 	subtaskProgress,
 	todayBeijing,
 	type WeekPlanRecord,
+	withItemWorkspaces,
 } from "./types";
 import { WeekBoardView } from "./WeekBoardView";
 
@@ -256,15 +258,21 @@ export function DailyPlanPage() {
 		[putPlan],
 	);
 
+	const handleOpenWorkspace = useCallback(
+		(workspaceId: string) => {
+			void navigate({
+				to: "/workspace/$workspaceId",
+				params: { workspaceId },
+			});
+		},
+		[navigate],
+	);
+
 	const handleLaunchWorkspaceForItem = useCallback(
-		(item: PlanItem) => {
-			if (item.workspaceId) {
-				void navigate({
-					to: "/workspace/$workspaceId",
-					params: { workspaceId: item.workspaceId },
-				});
-				return;
-			}
+		(
+			item: PlanItem,
+			target: { view: "day" | "week" | "month"; key: string },
+		) => {
 			const pendingSubs = (item.subtasks ?? []).filter((s) => !s.done);
 			const prompt = [
 				`[${item.priority}] ${item.title}`,
@@ -279,6 +287,12 @@ export function DailyPlanPage() {
 			draftStore.updateDraft({
 				promptDraft: [{ type: "text", text: prompt }],
 				workspaceName: item.title.slice(0, 40),
+				planLinkTarget: {
+					view: target.view,
+					key: target.key,
+					itemId: item.id,
+					itemTitle: item.title,
+				},
 			});
 			void navigate({ to: "/new-workspace" });
 		},
@@ -516,7 +530,9 @@ export function DailyPlanPage() {
 	const linkedWorkspaceIds = useMemo(() => {
 		const set = new Set<string>();
 		for (const it of dayPlan?.items ?? []) {
-			if (it.workspaceId) set.add(it.workspaceId);
+			for (const w of getItemWorkspaces(it)) {
+				set.add(w.id);
+			}
 		}
 		for (const u of dayPlan?.unplanned ?? []) {
 			if (u.workspaceId) set.add(u.workspaceId);
@@ -585,10 +601,11 @@ export function DailyPlanPage() {
 				? weekPlan?.syncedDocUrl
 				: null;
 
-	// Reusable goal list with priority groups, inline edit, workspace binding, and subtasks
+	// Reusable goal list with priority groups, inline edit, multi-workspace binding, and subtasks
 	const renderGoalList = (
 		items: PlanItem[],
 		onUpdateItems: (updater: (prev: PlanItem[]) => PlanItem[]) => void,
+		target: { view: "day" | "week" | "month"; key: string },
 		compact = false,
 		carryFromDate?: string,
 	) => {
@@ -695,6 +712,14 @@ export function DailyPlanPage() {
 										const isAddingSub = addingSubtaskForId === item.id;
 										const subs = item.subtasks ?? [];
 										const subProg = subtaskProgress(item);
+										const linkedWorkspaces = getItemWorkspaces(item);
+										const linkedIdSet = new Set(
+											linkedWorkspaces.map((w) => w.id),
+										);
+										const availableWorkspacesToLink =
+											recentWorkspacesForLink.filter(
+												(ws) => !linkedIdSet.has(ws.id),
+											);
 
 										return (
 											<div
@@ -961,36 +986,35 @@ export function DailyPlanPage() {
 															</div>
 														)}
 
-														{/* Action bar */}
+														{/* Action bar & linked workspaces */}
 														<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-															{item.workspaceId ? (
-																<span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300">
+															{linkedWorkspaces.map((ws) => (
+																<span
+																	key={ws.id}
+																	className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300"
+																>
 																	<button
 																		type="button"
-																		onClick={() =>
-																			handleLaunchWorkspaceForItem(item)
-																		}
+																		onClick={() => handleOpenWorkspace(ws.id)}
 																		className="inline-flex items-center gap-1 hover:underline"
 																	>
-																		<Link2 className="size-3" />
-																		<span className="max-w-[200px] truncate">
-																			{item.workspaceName || "已关联工作区"}
+																		<Link2 className="size-3 shrink-0" />
+																		<span className="max-w-[180px] truncate">
+																			{ws.name}
 																		</span>
 																	</button>
 																	<button
 																		type="button"
-																		title="解除关联"
+																		title="解除此工作区关联"
 																		onClick={() =>
 																			onUpdateItems((prev) =>
-																				prev.map((x) =>
-																					x.id === item.id
-																						? {
-																								...x,
-																								workspaceId: null,
-																								workspaceName: null,
-																							}
-																						: x,
-																				),
+																				prev.map((x) => {
+																					if (x.id !== item.id) return x;
+																					const nextWs = getItemWorkspaces(
+																						x,
+																					).filter((w) => w.id !== ws.id);
+																					return withItemWorkspaces(x, nextWs);
+																				}),
 																			)
 																		}
 																		className="ml-0.5 opacity-70 hover:opacity-100"
@@ -998,32 +1022,36 @@ export function DailyPlanPage() {
 																		<Unlink className="size-2.5" />
 																	</button>
 																</span>
-															) : (
-																<>
-																	<button
-																		type="button"
-																		onClick={() =>
-																			handleLaunchWorkspaceForItem(item)
-																		}
-																		className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/70 px-2 py-0.5 text-[11px] text-foreground/85 transition-colors hover:bg-fill-hover"
-																	>
-																		<Play className="size-2.5 fill-current" />
-																		<span>去执行</span>
-																	</button>
-																	<button
-																		type="button"
-																		onClick={() =>
-																			setLinkingItemId(
-																				isLinking ? null : item.id,
-																			)
-																		}
-																		className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
-																	>
-																		<Link2 className="size-3" />
-																		<span>关联工作区</span>
-																	</button>
-																</>
-															)}
+															))}
+															<button
+																type="button"
+																title="新建工作区去执行（创建后自动绑定到此目标）"
+																onClick={() =>
+																	handleLaunchWorkspaceForItem(item, target)
+																}
+																className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/70 px-2 py-0.5 text-[11px] text-foreground/85 transition-colors hover:bg-fill-hover"
+															>
+																<Play className="size-2.5 fill-current" />
+																<span>
+																	{linkedWorkspaces.length > 0
+																		? "+ 新建执行"
+																		: "去执行"}
+																</span>
+															</button>
+															<button
+																type="button"
+																onClick={() =>
+																	setLinkingItemId(isLinking ? null : item.id)
+																}
+																className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
+															>
+																<Link2 className="size-3" />
+																<span>
+																	{linkedWorkspaces.length > 0
+																		? "+ 关联"
+																		: "关联工作区"}
+																</span>
+															</button>
 															<button
 																type="button"
 																onClick={() => {
@@ -1071,31 +1099,34 @@ export function DailyPlanPage() {
 
 														{isLinking && (
 															<div className="mt-2 max-h-40 overflow-y-auto rounded-md border border-border bg-popover p-1">
-																{recentWorkspacesForLink.length === 0 ? (
+																{availableWorkspacesToLink.length === 0 ? (
 																	<div className="px-2 py-1 text-xs text-muted-foreground">
-																		暂无可关联工作区
+																		暂无更多可关联工作区
 																	</div>
 																) : (
-																	recentWorkspacesForLink.map((ws) => (
+																	availableWorkspacesToLink.map((ws) => (
 																		<button
 																			key={ws.id}
 																			type="button"
 																			onClick={() => {
 																				onUpdateItems((prev) =>
-																					prev.map((x) =>
-																						x.id === item.id
-																							? {
-																									...x,
-																									workspaceId: ws.id,
-																									workspaceName:
-																										ws.name || ws.branch,
-																									status:
-																										x.status === "todo"
-																											? "in_progress"
-																											: x.status,
-																								}
-																							: x,
-																					),
+																					prev.map((x) => {
+																						if (x.id !== item.id) return x;
+																						const nextWs = [
+																							...getItemWorkspaces(x),
+																							{
+																								id: ws.id,
+																								name: ws.name || ws.branch,
+																							},
+																						];
+																						return {
+																							...withItemWorkspaces(x, nextWs),
+																							status:
+																								x.status === "todo"
+																									? "in_progress"
+																									: x.status,
+																						};
+																					}),
 																				);
 																				setLinkingItemId(null);
 																			}}
@@ -1358,10 +1389,18 @@ export function DailyPlanPage() {
 						setDate(targetDate);
 						setView("day");
 					}}
-					onLaunchWorkspace={handleLaunchWorkspaceForItem}
+					onOpenWorkspace={handleOpenWorkspace}
+					onLaunchNewWorkspaceForDayItem={(dayDate, item) =>
+						handleLaunchWorkspaceForItem(item, { view: "day", key: dayDate })
+					}
 					onGenerateWeekReview={handleGenerateWeekReview}
 					renderGoalList={(items, onChange) =>
-						renderGoalList(items, onChange, true)
+						renderGoalList(
+							items,
+							onChange,
+							{ view: "week", key: weekPlan.weekKey },
+							true,
+						)
 					}
 				/>
 			) : view === "month" && monthPlan ? (
@@ -1378,7 +1417,12 @@ export function DailyPlanPage() {
 						setView("week");
 					}}
 					renderGoalList={(items, onChange) =>
-						renderGoalList(items, onChange, true)
+						renderGoalList(
+							items,
+							onChange,
+							{ view: "month", key: monthPlan.month },
+							true,
+						)
 					}
 				/>
 			) : dayPlan ? (
@@ -1406,6 +1450,7 @@ export function DailyPlanPage() {
 							dayPlan.items,
 							(updater) =>
 								persistDay({ ...dayPlan, items: updater(dayPlan.items) }, true),
+							{ view: "day", key: dayPlan.date },
 							false,
 							dayPlan.date,
 						)}
