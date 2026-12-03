@@ -128,6 +128,9 @@ export interface DashboardSidebarArchivedWorkspace {
 	projectName: string | null;
 	projectIconUrl: string | null;
 	projectColor: string | null;
+	hostId: string;
+	hostName: string;
+	isLocalHost: boolean;
 	name: string;
 	branch: string;
 	type: DashboardSidebarWorkspaceType;

@@ -875,12 +875,22 @@ export function useDashboardSidebarData() {
 					const project = workspace.projectId
 						? hostProjectsByKey.get(workspace.projectId)
 						: undefined;
+					const knownHost = hostsByMachineId.get(workspace.hostId);
+					const isLocalHost = Boolean(
+						machineId && workspace.hostId === machineId,
+					);
+					const hostName = isLocalHost
+						? "Mac"
+						: (knownHost?.name ?? workspace.hostId.slice(0, 8));
 					return {
 						id: workspace.id,
 						projectId: workspace.projectId,
 						projectName: project?.name ?? null,
 						projectIconUrl: project ? resolveProjectIconUrl(project) : null,
 						projectColor: project?.color ?? null,
+						hostId: workspace.hostId,
+						hostName,
+						isLocalHost,
 						name: workspace.name,
 						branch: workspace.branch,
 						type: workspace.type,
@@ -893,7 +903,7 @@ export function useDashboardSidebarData() {
 					const rightTime = right.lastActivityAt ?? right.updatedAt.getTime();
 					return rightTime - leftTime || left.name.localeCompare(right.name);
 				}),
-		[rawSidebarWorkspaces, hostProjectsByKey],
+		[rawSidebarWorkspaces, hostProjectsByKey, hostsByMachineId, machineId],
 	);
 
 	const hostInfoByProjectId = useMemo(() => {

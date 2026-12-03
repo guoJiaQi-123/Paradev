@@ -9,7 +9,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
 import { cn } from "@superset/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { HiChevronRight } from "react-icons/hi2";
-import { LuArchive, LuArchiveRestore, LuTrash2 } from "react-icons/lu";
+import {
+	LuArchive,
+	LuArchiveRestore,
+	LuLaptop,
+	LuServer,
+	LuTrash2,
+} from "react-icons/lu";
 import { navigateToWorkspace } from "renderer/routes/_authenticated/_dashboard/utils/workspace-navigation";
 import { ProjectThumbnail } from "renderer/routes/_authenticated/components/ProjectThumbnail";
 import { useDeleteWorkspaceIntent } from "renderer/stores/delete-workspace-intent";
@@ -73,6 +79,7 @@ export function DashboardSidebarArchivedSection({
 						workspaces.map((workspace) => {
 							const isActive = activeWorkspaceId === workspace.id;
 							const displayName = workspace.name || workspace.branch;
+							const HostIcon = workspace.isLocalHost ? LuLaptop : LuServer;
 							return (
 								<ContextMenu key={workspace.id}>
 									<ContextMenuTrigger asChild>
@@ -117,6 +124,13 @@ export function DashboardSidebarArchivedSection({
 												) : (
 													displayName
 												)}
+											</span>
+											<span
+												title={workspace.hostName}
+												className="inline-flex max-w-[84px] shrink-0 items-center gap-1 rounded bg-muted/60 px-1.5 py-0.25 text-[10px] text-muted-foreground/85 group-hover:hidden group-focus-within:hidden"
+											>
+												<HostIcon className="size-2.5 shrink-0" />
+												<span className="truncate">{workspace.hostName}</span>
 											</span>
 											<div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
 												<Tooltip delayDuration={300}>
