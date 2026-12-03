@@ -13,13 +13,16 @@ import {
 import { Input } from "@superset/ui/input";
 import { Label } from "@superset/ui/label";
 import { toast } from "@superset/ui/sonner";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { LuFolderOpen, LuLoaderCircle } from "react-icons/lu";
+import { RemotePathPicker } from "renderer/components/RemotePathPicker";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
-import { showHostServiceUnavailableToast } from "renderer/lib/host-service-unavailable";
 import { useFinalizeProjectSetup } from "renderer/react-query/projects";
-import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
+import {
+	ProjectHostSelect,
+	useProjectTargetHost,
+} from "renderer/routes/_authenticated/components/ProjectHostField/ProjectHostField";
 import {
 	type ProjectCreateError,
 	toProjectCreateError,
@@ -28,7 +31,7 @@ import {
 interface EmptyProjectModalProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	onSuccess?: (result: { projectId: string }) => void;
+	onSuccess?: (result: { projectId: string; hostId?: string }) => void;
 	onError?: (error: ProjectCreateError) => void;
 }
 
@@ -40,25 +43,32 @@ export function EmptyProjectModal({
 }: EmptyProjectModalProps) {
 	const { _: translate } = useTranslation();
 
-	const hostService = useLocalHostService();
 	const finalizeSetup = useFinalizeProjectSetup();
 	const selectDirectory = electronTrpc.window.selectDirectory.useMutation();
-	const { data: homeDir } = electronTrpc.window.getHomeDir.useQuery();
+	const {
+		hosts,
+		selectedHost,
+		targetHostUrl,
+		parentDir,
+		setParentDir,
+		selectHost,
+		resetLocation,
+		resolveSubmitHostUrl,
+		isLoadingHomeDir,
+		remotePickerInitialPath,
+	} = useProjectTargetHost(open);
 
-	const [parentDir, setParentDir] = useState("");
 	const [name, setName] = useState("");
 	const [working, setWorking] = useState(false);
 	const [createError, setCreateError] = useState<string | null>(null);
-
-	useEffect(() => {
-		if (parentDir || !homeDir) return;
-		setParentDir(`${homeDir}/.paradev/projects`);
-	}, [homeDir, parentDir]);
+	const [remotePickerOpen, setRemotePickerOpen] = useState(false);
 
 	const reset = () => {
 		setName("");
 		setWorking(false);
 		setCreateError(null);
+		setRemotePickerOpen(false);
+		resetLocation();
 	};
 
 	const handleOpenChange = (next: boolean) => {
@@ -68,6 +78,10 @@ export function EmptyProjectModal({
 	};
 
 	const handleBrowse = async () => {
+		if (selectedHost && !selectedHost.isLocal) {
+			setRemotePickerOpen(true);
+			return;
+		}
 		try {
 			const result = await selectDirectory.mutateAsync({
 				title: "Select project location",
@@ -102,21 +116,19 @@ export function EmptyProjectModal({
 		setWorking(true);
 		setCreateError(null);
 		try {
-			const activeHostUrl = await hostService.waitForHostReady();
-			if (!activeHostUrl) {
-				showHostServiceUnavailableToast(hostService, {
-					action: "createProject",
-				});
-				return;
-			}
+			const submitHostUrl = await resolveSubmitHostUrl("createProject");
+			if (!submitHostUrl) return;
 
-			const client = getHostServiceClientByUrl(activeHostUrl);
+			const client = getHostServiceClientByUrl(submitHostUrl);
 			const result = await client.project.create.mutate({
 				name: trimmedName,
 				mode: { kind: "empty", parentDir: trimmedParent },
 			});
-			finalizeSetup(activeHostUrl, result);
-			onSuccess?.({ projectId: result.projectId });
+			finalizeSetup(submitHostUrl, result);
+			onSuccess?.({
+				projectId: result.projectId,
+				hostId: selectedHost?.machineId,
+			});
 			reset();
 			onOpenChange(false);
 		} catch (err) {
@@ -144,6 +156,17 @@ export function EmptyProjectModal({
 				</DialogHeader>
 
 				<div className="flex flex-col gap-4">
+					<ProjectHostSelect
+						id="empty-project-host"
+						hosts={hosts}
+						selectedHost={selectedHost}
+						onSelectHost={(hostId) => {
+							selectHost(hostId);
+							setCreateError(null);
+						}}
+						disabled={working}
+					/>
+
 					<div className="flex flex-col gap-1.5">
 						<Label htmlFor="empty-project-name" className="text-xs">
 							Project name
@@ -174,6 +197,7 @@ export function EmptyProjectModal({
 							<Input
 								id="empty-project-path"
 								value={parentDir}
+								placeholder={isLoadingHomeDir ? "Loading…" : undefined}
 								onChange={(event) => {
 									setParentDir(event.target.value);
 									setCreateError(null);
@@ -186,7 +210,11 @@ export function EmptyProjectModal({
 								variant="outline"
 								size="icon"
 								onClick={handleBrowse}
-								disabled={working || selectDirectory.isPending}
+								disabled={
+									working ||
+									selectDirectory.isPending ||
+									(!selectedHost?.isLocal && !targetHostUrl)
+								}
 								className="shrink-0"
 								aria-label={translate(msg({ message: "Browse for directory" }))}
 							>
@@ -228,6 +256,20 @@ export function EmptyProjectModal({
 					</Button>
 				</DialogFooter>
 			</DialogContent>
+			{selectedHost && !selectedHost.isLocal && (
+				<RemotePathPicker
+					open={remotePickerOpen}
+					onOpenChange={setRemotePickerOpen}
+					hostUrl={targetHostUrl}
+					hostName={selectedHost.name}
+					initialPath={remotePickerInitialPath}
+					onPick={(pickedPath) => {
+						setParentDir(pickedPath);
+						setCreateError(null);
+					}}
+					title="Select project location"
+				/>
+			)}
 		</Dialog>
 	);
 }

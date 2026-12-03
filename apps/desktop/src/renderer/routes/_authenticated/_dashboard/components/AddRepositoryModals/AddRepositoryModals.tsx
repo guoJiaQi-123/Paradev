@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { toast } from "@superset/ui/sonner";
-import { useOpenNewWorkspaceForLocalProject } from "renderer/hooks/useOpenNewWorkspace";
+import { useOpenNewWorkspace } from "renderer/hooks/useOpenNewWorkspace";
 import { EmptyProjectModal } from "renderer/routes/_authenticated/components/EmptyProjectModal";
 import { TemplateGalleryModal } from "renderer/routes/_authenticated/components/TemplateGalleryModal";
 import {
@@ -15,12 +15,15 @@ export function AddRepositoryModals() {
 	const active = useAddRepositoryModalActive();
 	const close = useCloseAddRepositoryModal();
 	const resolveNewProject = useResolveNewProjectModal();
-	const openNewWorkspace = useOpenNewWorkspaceForLocalProject();
+	const openNewWorkspace = useOpenNewWorkspace();
 
-	const handleProjectCreated = (result: { projectId: string }) => {
+	const handleProjectCreated = (result: {
+		projectId: string;
+		hostId?: string;
+	}) => {
 		toast.success(t({ message: "Project created." }));
 		resolveNewProject(result);
-		openNewWorkspace(result.projectId);
+		openNewWorkspace(result.projectId, result.hostId);
 	};
 
 	return (

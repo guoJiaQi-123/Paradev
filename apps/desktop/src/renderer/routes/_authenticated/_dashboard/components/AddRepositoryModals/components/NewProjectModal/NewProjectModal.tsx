@@ -14,17 +14,20 @@ import { Label } from "@superset/ui/label";
 import { toast } from "@superset/ui/sonner";
 import { useEffect, useRef, useState } from "react";
 import { LuFolderOpen, LuLoaderCircle } from "react-icons/lu";
+import { RemotePathPicker } from "renderer/components/RemotePathPicker";
 import { electronTrpc } from "renderer/lib/electron-trpc";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
-import { showHostServiceUnavailableToast } from "renderer/lib/host-service-unavailable";
 import { useFinalizeProjectSetup } from "renderer/react-query/projects";
-import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
+import {
+	ProjectHostSelect,
+	useProjectTargetHost,
+} from "renderer/routes/_authenticated/components/ProjectHostField/ProjectHostField";
 import { GitHubRepositoryPicker } from "./components/GitHubRepositoryPicker";
 
 interface NewProjectModalProps {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	onSuccess?: (result: { projectId: string }) => void;
+	onSuccess?: (result: { projectId: string; hostId?: string }) => void;
 	onError?: (message: string) => void;
 }
 
@@ -45,13 +48,21 @@ export function NewProjectModal({
 	onError,
 }: NewProjectModalProps) {
 	const { t } = useLingui();
-	const hostService = useLocalHostService();
-	const { activeHostUrl } = hostService;
 	const finalizeSetup = useFinalizeProjectSetup();
 	const selectDirectory = electronTrpc.window.selectDirectory.useMutation();
-	const { data: homeDir } = electronTrpc.window.getHomeDir.useQuery();
+	const {
+		hosts,
+		selectedHost,
+		targetHostUrl,
+		parentDir,
+		setParentDir,
+		selectHost,
+		resetLocation,
+		resolveSubmitHostUrl,
+		isLoadingHomeDir,
+		remotePickerInitialPath,
+	} = useProjectTargetHost(open);
 
-	const [parentDir, setParentDir] = useState("");
 	const [url, setUrl] = useState("");
 	const [name, setName] = useState("");
 	const [nameTouched, setNameTouched] = useState(false);
@@ -59,12 +70,8 @@ export function NewProjectModal({
 		null,
 	);
 	const [working, setWorking] = useState(false);
+	const [remotePickerOpen, setRemotePickerOpen] = useState(false);
 	const cloneAbortRef = useRef<AbortController | null>(null);
-
-	useEffect(() => {
-		if (parentDir || !homeDir) return;
-		setParentDir(`${homeDir}/.paradev/projects`);
-	}, [homeDir, parentDir]);
 
 	useEffect(() => {
 		if (nameTouched) return;
@@ -77,6 +84,8 @@ export function NewProjectModal({
 		setNameTouched(false);
 		setSelectedRepository(null);
 		setWorking(false);
+		setRemotePickerOpen(false);
+		resetLocation();
 	};
 
 	const handleOpenChange = (next: boolean) => {
@@ -88,6 +97,10 @@ export function NewProjectModal({
 	};
 
 	const handleBrowse = async () => {
+		if (selectedHost && !selectedHost.isLocal) {
+			setRemotePickerOpen(true);
+			return;
+		}
 		try {
 			const result = await selectDirectory.mutateAsync({
 				title: t({
@@ -127,12 +140,8 @@ export function NewProjectModal({
 		cloneAbortRef.current = abort;
 		setWorking(true);
 		try {
-			if (!activeHostUrl) {
-				showHostServiceUnavailableToast(hostService, {
-					action: "cloneRepository",
-				});
-				return;
-			}
+			const submitHostUrl = await resolveSubmitHostUrl("cloneRepository");
+			if (!submitHostUrl) return;
 			const trimmedName = name.trim() || deriveProjectNameFromUrl(trimmedUrl);
 			if (!trimmedName) {
 				toast.error(
@@ -142,7 +151,7 @@ export function NewProjectModal({
 				);
 				return;
 			}
-			const client = getHostServiceClientByUrl(activeHostUrl);
+			const client = getHostServiceClientByUrl(submitHostUrl);
 			const result = await client.project.create.mutate(
 				{
 					name: trimmedName,
@@ -150,8 +159,11 @@ export function NewProjectModal({
 				},
 				{ signal: abort.signal },
 			);
-			finalizeSetup(activeHostUrl, result);
-			onSuccess?.({ projectId: result.projectId });
+			finalizeSetup(submitHostUrl, result);
+			onSuccess?.({
+				projectId: result.projectId,
+				hostId: selectedHost?.machineId,
+			});
 			reset();
 			onOpenChange(false);
 		} catch (err) {
@@ -195,9 +207,17 @@ export function NewProjectModal({
 				</DialogHeader>
 
 				<div className="flex flex-col gap-4">
+					<ProjectHostSelect
+						id="clone-project-host"
+						hosts={hosts}
+						selectedHost={selectedHost}
+						onSelectHost={selectHost}
+						disabled={working}
+					/>
+
 					<GitHubRepositoryPicker
 						disabled={working}
-						hostUrl={activeHostUrl}
+						hostUrl={targetHostUrl}
 						onSelect={(repository) => {
 							setUrl(repository.cloneUrl);
 							setName(deriveProjectNameFromUrl(repository.cloneUrl));
@@ -255,6 +275,7 @@ export function NewProjectModal({
 							<Input
 								id="project-path"
 								value={parentDir}
+								placeholder={isLoadingHomeDir ? "Loading…" : undefined}
 								onChange={(e) => setParentDir(e.target.value)}
 								disabled={working}
 								className="flex-1 font-mono text-xs"
@@ -264,7 +285,11 @@ export function NewProjectModal({
 								variant="outline"
 								size="icon"
 								onClick={handleBrowse}
-								disabled={working || selectDirectory.isPending}
+								disabled={
+									working ||
+									selectDirectory.isPending ||
+									(!selectedHost?.isLocal && !targetHostUrl)
+								}
 								className="shrink-0"
 								aria-label={t({
 									message: "Browse for directory",
@@ -296,6 +321,17 @@ export function NewProjectModal({
 					</Button>
 				</DialogFooter>
 			</DialogContent>
+			{selectedHost && !selectedHost.isLocal && (
+				<RemotePathPicker
+					open={remotePickerOpen}
+					onOpenChange={setRemotePickerOpen}
+					hostUrl={targetHostUrl}
+					hostName={selectedHost.name}
+					initialPath={remotePickerInitialPath}
+					onPick={setParentDir}
+					title={t({ message: "Select project location" })}
+				/>
+			)}
 		</Dialog>
 	);
 }
