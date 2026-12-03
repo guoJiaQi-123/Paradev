@@ -75,11 +75,9 @@ export function ProjectDocsPage() {
 	});
 
 	const docsQuery = electronTrpc.projectDocs.listDocs.useQuery(
+		undefined,
 		{
-			space: selectedSpace === "__all__" ? undefined : selectedSpace,
-		},
-		{
-			staleTime: 60_000,
+			staleTime: 5 * 60_000,
 			refetchOnWindowFocus: false,
 		},
 	);
@@ -89,13 +87,12 @@ export function ProjectDocsPage() {
 
 	const filteredDocs = useMemo(() => {
 		const q = searchInput.trim().toLowerCase();
-		if (!q) return allDocs;
 		return allDocs.filter(
 			(doc) =>
-				doc.name.toLowerCase().includes(q) ||
-				doc.projectName.toLowerCase().includes(q),
+				(selectedSpace === "__all__" || doc.projectId === selectedSpace || doc.projectName === selectedSpace) &&
+				(!q || doc.name.toLowerCase().includes(q) || doc.projectName.toLowerCase().includes(q)),
 		);
-	}, [allDocs, searchInput]);
+	}, [allDocs, searchInput, selectedSpace]);
 
 	const selectedDoc = useMemo(
 		() => allDocs.find((d) => d.id === selectedDocId) ?? null,
@@ -136,10 +133,7 @@ export function ProjectDocsPage() {
 		try {
 			await Promise.all([
 				utils.projectDocs.listSpaces.fetch({ forceRefresh: true }),
-				utils.projectDocs.listDocs.fetch({
-					space: selectedSpace === "__all__" ? undefined : selectedSpace,
-					forceRefresh: true,
-				}),
+				utils.projectDocs.listDocs.fetch({ forceRefresh: true }),
 			]);
 			await Promise.all([
 				utils.projectDocs.listSpaces.invalidate(),
@@ -389,12 +383,12 @@ export function ProjectDocsPage() {
 									key={space.id}
 									type="button"
 									onClick={() => {
-										setSelectedSpace(space.name);
+										setSelectedSpace(space.id);
 										setSelectedDocId(null);
 									}}
 									className={cn(
 										"inline-flex max-w-[180px] items-center gap-1 rounded-md px-2 py-0.5 text-[11px] transition-colors",
-										selectedSpace === space.name
+										selectedSpace === space.id || selectedSpace === space.name
 											? "bg-primary text-primary-foreground"
 											: "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
 									)}

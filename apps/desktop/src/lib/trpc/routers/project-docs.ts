@@ -85,7 +85,7 @@ const docItemSchema = z.object({
 export type ProjectDocsSpace = z.infer<typeof spaceSchema>;
 export type ProjectDocsItem = z.infer<typeof docItemSchema>;
 
-const LIST_TTL_MS = 60_000;
+const LIST_TTL_MS = 5 * 60_000;
 const HTML_TTL_MS = 5 * 60_000;
 
 let spacesCache: { data: ProjectDocsSpace[]; expiresAt: number } | null = null;
@@ -126,9 +126,24 @@ function parseJsonOutput(stdout: string): Record<string, unknown> {
 	return JSON.parse(trimmed.slice(start)) as Record<string, unknown>;
 }
 
-async function runCli(
+// Read requests from multiple windows share one CLI invocation. Writes are
+// never deduplicated or retried automatically.
+const pendingReads = new Map<string, Promise<Record<string, unknown>>>();
+function runCli(args: string[], timeoutMs = 90_000): Promise<Record<string, unknown>> {
+	if (!["list-spaces", "list-docs", "download"].includes(args[0] ?? "")) {
+		return executeCli(args, timeoutMs);
+	}
+	const key = JSON.stringify(args);
+	const pending = pendingReads.get(key);
+	if (pending) return pending;
+	const work = executeCli(args, timeoutMs).finally(() => pendingReads.delete(key));
+	pendingReads.set(key, work);
+	return work;
+}
+
+async function executeCli(
 	args: string[],
-	timeoutMs = 90_000,
+	timeoutMs: number,
 ): Promise<Record<string, unknown>> {
 	const cliPath = findCliPath();
 	if (!cliPath) {
