@@ -89,6 +89,7 @@ import {
 	type PullRequestEntry,
 	PullRequestRow,
 } from "./components/PullRequestRow";
+import { SessionModelUsageSection } from "./components/SessionModelUsageSection/SessionModelUsageSection";
 import { ShipActionsMenu, type ShipView } from "./components/ShipActionsMenu";
 import { StackLayerRows } from "./components/StackLayerRows";
 import {
@@ -829,6 +830,14 @@ export function WorkspaceActivityMenu({
 									: emptyRow(<Trans>No pages yet</Trans>)}
 							</div>
 						</MenuGroup>
+						{currentWorkspace?.hostId && (
+							<SessionModelUsageSection
+								workspaceId={workspaceId}
+								hostId={currentWorkspace.hostId}
+								store={store}
+								enabled={open}
+							/>
+						)}
 						{pinned.length > 0 && (
 							<MenuGroup title={<Trans>Pinned</Trans>}>
 								<div>

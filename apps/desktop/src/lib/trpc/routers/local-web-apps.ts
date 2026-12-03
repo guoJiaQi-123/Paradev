@@ -528,6 +528,285 @@ function resolveWithSingleFlight(
 
 const localWebAppIdSchema = z.enum(["magpie", "magpie-devbox", "omnilogue"]);
 
+export interface MagpieUsageRequestRow {
+	id: string;
+	time: string;
+	agent: string;
+	provider: string;
+	providerAccount: string;
+	model: string;
+	inputTokens: number;
+	outputTokens: number;
+	cacheReadTokens: number;
+	cacheWriteTokens: number;
+	reasoningTokens: number;
+	cacheHitRate: number | null;
+	costUsd: number;
+	ms: number;
+	ttftMs: number;
+	tokensPerSec: number | null;
+	status: number;
+	effort: string;
+	session: string;
+}
+
+export interface MagpieSessionUsageResult {
+	ok: boolean;
+	target: "devbox" | "local";
+	magpieUrl: string;
+	error: string | null;
+	summary: {
+		calls: number;
+		errors: number;
+		totalInputTokens: number;
+		totalOutputTokens: number;
+		totalCacheReadTokens: number;
+		cacheHitRate: number | null;
+		totalCostUsd: number;
+		avgTtftMs: number | null;
+		avgTokensPerSec: number | null;
+		models: Array<{ model: string; calls: number }>;
+	};
+	rows: MagpieUsageRequestRow[];
+}
+
+const magpieCookieCache = new Map<string, string>();
+
+async function fetchMagpieCookieHeader(
+	origin: string,
+	key: string,
+): Promise<string | null> {
+	if (!key) return null;
+	try {
+		const res = await fetch(`${origin}/?k=${encodeURIComponent(key)}`, {
+			method: "GET",
+			redirect: "manual",
+			signal: AbortSignal.timeout(2500),
+		});
+		const setCookies =
+			typeof res.headers.getSetCookie === "function"
+				? res.headers.getSetCookie()
+				: [];
+		const fallback = res.headers.get("set-cookie");
+		const rawList =
+			setCookies.length > 0 ? setCookies : fallback ? [fallback] : [];
+		const pairs = rawList
+			.map((raw) => raw.split(";")[0]?.trim())
+			.filter((part): part is string => Boolean(part && part.includes("=")));
+		if (pairs.length === 0) return null;
+		const header = pairs.join("; ");
+		magpieCookieCache.set(origin, header);
+		return header;
+	} catch {
+		return null;
+	}
+}
+
+async function fetchMagpieRequestsJson(
+	origin: string,
+	key: string,
+	period: "7d" | "30d",
+): Promise<Record<string, unknown>> {
+	const url = `${origin}/api/usage/requests?period=${period}&limit=2000`;
+	let cookie = magpieCookieCache.get(origin) ?? null;
+	if (!cookie && key) {
+		cookie = await fetchMagpieCookieHeader(origin, key);
+	}
+
+	const doFetch = (cookieHeader: string | null) =>
+		fetch(url, {
+			method: "GET",
+			redirect: "manual",
+			headers: cookieHeader ? { Cookie: cookieHeader } : undefined,
+			signal: AbortSignal.timeout(4000),
+		});
+
+	let res = await doFetch(cookie);
+	if ((res.status === 401 || res.status === 303) && key) {
+		cookie = await fetchMagpieCookieHeader(origin, key);
+		if (cookie) {
+			res = await doFetch(cookie);
+		}
+	}
+	if (!res.ok) {
+		throw new Error(`Magpie API 返回 HTTP ${res.status}`);
+	}
+	return (await res.json()) as Record<string, unknown>;
+}
+
+async function queryMagpieSessionUsage(input: {
+	target: "devbox" | "local";
+	sessionIds: string[];
+	period: "7d" | "30d";
+}): Promise<MagpieSessionUsageResult> {
+	const emptySummary = {
+		calls: 0,
+		errors: 0,
+		totalInputTokens: 0,
+		totalOutputTokens: 0,
+		totalCacheReadTokens: 0,
+		cacheHitRate: null,
+		totalCostUsd: 0,
+		avgTtftMs: null,
+		avgTokensPerSec: null,
+		models: [],
+	};
+
+	let origin = "";
+	let key = "";
+	if (input.target === "devbox") {
+		const cfg = getDevboxMagpieConfig();
+		if (!cfg) {
+			return {
+				ok: false,
+				target: input.target,
+				magpieUrl: "",
+				error: "未配置 Devbox Magpie 地址",
+				summary: emptySummary,
+				rows: [],
+			};
+		}
+		origin = cfg.displayUrl;
+		key = cfg.key;
+	} else {
+		const cfg = await readOrInitMagpieWebConfig().catch(() => null);
+		const port = cfg?.port ?? DEFAULT_MAGPIE_PORT;
+		origin = `http://127.0.0.1:${port}`;
+		key = cfg?.key ?? "";
+	}
+
+	const wanted = new Set(
+		input.sessionIds.map((s) => s.trim().toLowerCase()).filter(Boolean),
+	);
+	if (wanted.size === 0) {
+		return {
+			ok: true,
+			target: input.target,
+			magpieUrl: origin,
+			error: null,
+			summary: emptySummary,
+			rows: [],
+		};
+	}
+
+	try {
+		const payload = await fetchMagpieRequestsJson(origin, key, input.period);
+		const rawRows = Array.isArray(payload.rows)
+			? (payload.rows as Array<Record<string, unknown>>)
+			: [];
+
+		const matched: MagpieUsageRequestRow[] = [];
+		const modelCounts = new Map<string, number>();
+		let errors = 0;
+		let totalInputTokens = 0;
+		let totalOutputTokens = 0;
+		let totalCacheReadTokens = 0;
+		let totalCostUsd = 0;
+		let ttftSum = 0;
+		let ttftCount = 0;
+		let speedOutSum = 0;
+		let speedMsSum = 0;
+
+		for (const raw of rawRows) {
+			const s1 =
+				typeof raw.session === "string" ? raw.session.trim().toLowerCase() : "";
+			const s2 =
+				typeof raw.native_session === "string"
+					? raw.native_session.trim().toLowerCase()
+					: "";
+			if (!wanted.has(s1) && !wanted.has(s2)) continue;
+
+			const inTok = Number(raw.in ?? 0) || 0;
+			const outTok = Number(raw.out ?? 0) || 0;
+			const cacheRead = Number(raw.cache_read ?? 0) || 0;
+			const cacheWrite = Number(raw.cache_write ?? 0) || 0;
+			const reasoning = Number(raw.reasoning ?? 0) || 0;
+			const rowInput = inTok + cacheRead + cacheWrite;
+			const cacheHitRate = rowInput > 0 ? cacheRead / rowInput : null;
+			const costUsd = Number(raw.cost ?? 0) || 0;
+			const ms = Number(raw.ms ?? 0) || 0;
+			const ttftMs = Number(raw.ttft_ms ?? 0) || 0;
+			const flowMs = Number(raw.flow_ms ?? 0) || 0;
+			const tokensPerSec =
+				flowMs > 0 && outTok > 0 ? outTok / (flowMs / 1000) : null;
+			const status = Number(raw.status ?? 0) || 0;
+			const model = String(raw.served || raw.model || raw.req || "unknown");
+
+			if (status >= 400 || status === 0) errors += 1;
+			totalInputTokens += rowInput;
+			totalOutputTokens += outTok;
+			totalCacheReadTokens += cacheRead;
+			totalCostUsd += costUsd;
+			if (ttftMs > 0) {
+				ttftSum += ttftMs;
+				ttftCount += 1;
+			}
+			if (flowMs > 0 && outTok > 0) {
+				speedOutSum += outTok;
+				speedMsSum += flowMs;
+			}
+			modelCounts.set(model, (modelCounts.get(model) ?? 0) + 1);
+
+			matched.push({
+				id: String(raw.route_id ?? raw.rid ?? `${raw.t}-${matched.length}`),
+				time: String(raw.t ?? ""),
+				agent: String(raw.agentName || raw.agent || ""),
+				provider: String(raw.providerName || raw.provider || ""),
+				providerAccount: String(raw.providerAccount || raw.host || ""),
+				model,
+				inputTokens: rowInput,
+				outputTokens: outTok,
+				cacheReadTokens: cacheRead,
+				cacheWriteTokens: cacheWrite,
+				reasoningTokens: reasoning,
+				cacheHitRate,
+				costUsd,
+				ms,
+				ttftMs,
+				tokensPerSec,
+				status,
+				effort: String(raw.effort || ""),
+				session: String(raw.session || raw.native_session || ""),
+			});
+		}
+
+		const models = [...modelCounts.entries()]
+			.sort((a, b) => b[1] - a[1])
+			.map(([model, calls]) => ({ model, calls }));
+
+		return {
+			ok: true,
+			target: input.target,
+			magpieUrl: origin,
+			error: null,
+			summary: {
+				calls: matched.length,
+				errors,
+				totalInputTokens,
+				totalOutputTokens,
+				totalCacheReadTokens,
+				cacheHitRate:
+					totalInputTokens > 0 ? totalCacheReadTokens / totalInputTokens : null,
+				totalCostUsd,
+				avgTtftMs: ttftCount > 0 ? ttftSum / ttftCount : null,
+				avgTokensPerSec:
+					speedMsSum > 0 ? speedOutSum / (speedMsSum / 1000) : null,
+				models,
+			},
+			rows: matched.slice(0, 200),
+		};
+	} catch (err) {
+		return {
+			ok: false,
+			target: input.target,
+			magpieUrl: origin,
+			error: err instanceof Error ? err.message : "无法获取 Magpie 调用记录",
+			summary: emptySummary,
+			rows: [],
+		};
+	}
+}
+
 export const createLocalWebAppsRouter = () =>
 	router({
 		resolve: publicProcedure
@@ -568,5 +847,21 @@ export const createLocalWebAppsRouter = () =>
 					}
 				}
 				return { url: status.displayUrl };
+			}),
+
+		magpieSessionUsage: publicProcedure
+			.input(
+				z.object({
+					target: z.enum(["devbox", "local"]),
+					sessionIds: z.array(z.string()).max(20),
+					period: z.enum(["7d", "30d"]).optional(),
+				}),
+			)
+			.query(async ({ input }): Promise<MagpieSessionUsageResult> => {
+				return queryMagpieSessionUsage({
+					target: input.target,
+					sessionIds: input.sessionIds,
+					period: input.period ?? "30d",
+				});
 			}),
 	});
