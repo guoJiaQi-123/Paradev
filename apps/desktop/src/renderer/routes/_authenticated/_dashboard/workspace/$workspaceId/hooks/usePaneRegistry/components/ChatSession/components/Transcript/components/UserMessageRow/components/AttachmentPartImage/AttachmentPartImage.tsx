@@ -3,8 +3,17 @@ import { useChatPaneActions } from "../../../../../../providers/ChatPaneActionsP
 import { AttachmentThumbnail } from "./components/AttachmentThumbnail";
 import { HostAttachmentPartImage } from "./components/HostAttachmentPartImage";
 
-export function AttachmentPartImage({ part }: { part: AttachmentPart }) {
+export function AttachmentPartImage({
+	galleryId,
+	part,
+}: {
+	galleryId: string;
+	part: AttachmentPart;
+}) {
 	const { workspaceId } = useChatPaneActions();
-	if (!workspaceId) return <AttachmentThumbnail hostRead={null} part={part} />;
-	return <HostAttachmentPartImage part={part} />;
+	if (!workspaceId)
+		return (
+			<AttachmentThumbnail galleryId={galleryId} hostRead={null} part={part} />
+		);
+	return <HostAttachmentPartImage galleryId={galleryId} part={part} />;
 }

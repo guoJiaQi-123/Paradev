@@ -17,8 +17,14 @@ import {
 	linguiMacroPlugin,
 } from "./vite/helpers";
 
-// override: true ensures .env values take precedence over inherited env vars
-config({ path: resolve(__dirname, "../../.env"), override: true, quiet: true });
+// Allow explicit env file override (e.g. PARADEV_ENV_FILE=.env.brain) for thin-client builds
+config({
+	path: process.env.PARADEV_ENV_FILE
+		? resolve(__dirname, "../..", process.env.PARADEV_ENV_FILE)
+		: resolve(__dirname, "../../.env"),
+	override: true,
+	quiet: true,
+});
 
 const DEV_SERVER_PORT = Number(process.env.DESKTOP_VITE_PORT);
 

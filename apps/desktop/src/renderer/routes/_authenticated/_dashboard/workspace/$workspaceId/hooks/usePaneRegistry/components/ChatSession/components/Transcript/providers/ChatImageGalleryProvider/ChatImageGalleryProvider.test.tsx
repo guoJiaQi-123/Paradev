@@ -8,7 +8,9 @@ reactActGlobal.IS_REACT_ACT_ENVIRONMENT = true;
 const { cleanup, fireEvent, render, waitFor, within } = await import(
 	"@testing-library/react"
 );
-const { QueryClient } = await import("@tanstack/react-query");
+const { QueryClient, QueryClientProvider } = await import(
+	"@tanstack/react-query"
+);
 const { observable } = await import("@trpc/server/observable");
 const { workspaceTrpc } = await import("@superset/workspace-client");
 const { electronTrpc } = await import("renderer/lib/electron-trpc");
@@ -16,7 +18,12 @@ const { ChatPaneActionsProvider } = await import(
 	"../../../../providers/ChatPaneActionsProvider"
 );
 const { AttachmentImage } = await import("../../components/AttachmentImage");
-const { galleryImageId } = await import("../../utils/galleryImages");
+const { AttachmentPartImage } = await import(
+	"../../components/UserMessageRow/components/AttachmentPartImage"
+);
+const { galleryImageId, galleryPartImageId } = await import(
+	"../../utils/galleryImages"
+);
 const { ChatImageGalleryProvider } = await import("./ChatImageGalleryProvider");
 
 afterEach(cleanup);
@@ -154,6 +161,62 @@ describe("ChatImageGalleryProvider", () => {
 		await waitFor(() =>
 			expect(document.activeElement).toBe(
 				view.getByRole("button", { name: "Preview b.png" }),
+			),
+		);
+	});
+
+	test("clicking an attachment-part image thumbnail opens the preview overlay", async () => {
+		const part = {
+			type: "attachment" as const,
+			attachmentId: "att-1",
+			name: "pasted.png",
+			mimeType: "image/png",
+			sizeBytes: 16,
+		};
+		const partImage = {
+			kind: "part" as const,
+			id: galleryPartImageId("m-part", part, 0),
+			part,
+			mimeType: part.mimeType,
+			filename: part.name,
+		};
+		const link: TRPCLink<AppRouter> = () => (call) =>
+			observable((observer) => {
+				const data =
+					call.op.path === "attachments.read"
+						? { mediaType: "image/png", data: btoa("pasted.png") }
+						: { worktreePath: "/work" };
+				observer.next({ result: { data } });
+				observer.complete();
+			});
+		const queryClient = new QueryClient();
+		const view = render(
+			<QueryClientProvider client={queryClient}>
+				<electronTrpc.Provider
+					client={electronTrpc.createClient({ links: [] })}
+					queryClient={queryClient}
+				>
+					<workspaceTrpc.Provider
+						client={workspaceTrpc.createClient({ links: [link] })}
+						queryClient={queryClient}
+					>
+						<ChatPaneActionsProvider workspaceId="ws">
+							<ChatImageGalleryProvider images={[partImage]}>
+								<AttachmentPartImage galleryId={partImage.id} part={part} />
+							</ChatImageGalleryProvider>
+						</ChatPaneActionsProvider>
+					</workspaceTrpc.Provider>
+				</electronTrpc.Provider>
+			</QueryClientProvider>,
+		);
+
+		const thumb = await waitFor(() =>
+			view.getByRole("button", { name: "Preview pasted.png" }),
+		);
+		fireEvent.click(thumb);
+		await waitFor(() =>
+			expect(shownSrc(view)).toBe(
+				`data:image/png;base64,${btoa("pasted.png")}`,
 			),
 		);
 	});

@@ -150,6 +150,8 @@ export const auth = betterAuth({
 		"https://appleid.apple.com",
 		...(process.env.NODE_ENV === "development"
 			? [
+					"file://",
+					"null",
 					"exp://",
 					"exp://**",
 					"exp://192.168.*.*:*/**",

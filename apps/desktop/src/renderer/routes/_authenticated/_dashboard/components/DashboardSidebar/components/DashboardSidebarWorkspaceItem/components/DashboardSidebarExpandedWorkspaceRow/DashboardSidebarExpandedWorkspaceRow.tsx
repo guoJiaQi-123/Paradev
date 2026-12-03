@@ -138,6 +138,7 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 		const closeLabel = isCloudWorkspace
 			? t({ message: "Archive workspace" })
 			: t({ message: "Delete workspace" });
+		const archiveLabel = "归档";
 		// The slot stays the PR's button whatever glyph precedence puts in it,
 		// so a working row's PR is one click away, as before.
 		const showsPullRequest = !isPending && pullRequest !== null;
@@ -381,11 +382,40 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 									)}
 								</span>
 								{!isPending && !isSelected && (
-									<div className="hidden items-center justify-end gap-1.5 group-hover:flex group-[:focus-within:not(:focus:not(:focus-visible))]:flex">
+									<div className="hidden items-center justify-end gap-1 group-hover:flex group-[:focus-within:not(:focus:not(:focus-visible))]:flex">
 										{shortcutLabel && (
 											<span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
 												{shortcutLabel}
 											</span>
+										)}
+										{!isCloudWorkspace && (
+											<Tooltip delayDuration={300}>
+												<TooltipTrigger asChild>
+													<button
+														type="button"
+														onClick={(event) => {
+															event.stopPropagation();
+															onRemoveFromSidebarClick();
+														}}
+														onKeyDown={(event) => {
+															if (
+																event.key === "Enter" ||
+																event.key === " " ||
+																event.key === "Spacebar"
+															) {
+																event.stopPropagation();
+															}
+														}}
+														className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
+														aria-label={archiveLabel}
+													>
+														<LuArchive className="size-3.5" />
+													</button>
+												</TooltipTrigger>
+												<TooltipContent side="top">
+													{archiveLabel}
+												</TooltipContent>
+											</Tooltip>
 										)}
 										<Tooltip delayDuration={300}>
 											<TooltipTrigger asChild>

@@ -7,41 +7,94 @@ import type {
 	UserMessage,
 } from "@superset/chat/protocol";
 import { isImageAttachment } from "@superset/chat/protocol";
+import type { AttachmentPart } from "../../../../../../utils/sendAttachmentsToWorkspace";
 import {
 	attachmentDisplayName,
 	parseAttachmentTags,
 } from "../../../../utils/attachmentTags";
 import type { TranscriptRow } from "../transcriptRows";
 
-export type GalleryImage = {
-	id: string;
-	/** Relative to the worktree, as the item names it. */
-	path: string;
-	mimeType: string;
-	filename: string;
-	alt?: string | undefined;
-};
+export type GalleryImage =
+	| {
+			kind?: "path";
+			id: string;
+			/** Relative to the worktree, as the item names it. */
+			path: string;
+			mimeType: string;
+			filename: string;
+			alt?: string | undefined;
+	  }
+	| {
+			kind: "part";
+			id: string;
+			part: AttachmentPart;
+			mimeType: string;
+			filename: string;
+			alt?: string | undefined;
+	  };
 
-type ItemImage = {
-	path: string;
-	mimeType: string;
-	alt?: string | undefined;
-	name?: string | undefined;
-};
+type ItemImage =
+	| {
+			kind: "path";
+			path: string;
+			mimeType: string;
+			alt?: string | undefined;
+			name?: string | undefined;
+	  }
+	| {
+			kind: "part";
+			key: string;
+			part: AttachmentPart;
+			mimeType: string;
+			name: string;
+	  };
 
 /** `owner` is the transcript key of the item that shows the image. */
 export function galleryImageId(owner: string, path: string): string {
 	return JSON.stringify([owner, path]);
 }
 
+export function attachmentPartKey(part: AttachmentPart, index: number): string {
+	return part.fileId ?? part.attachmentId ?? `${part.name}-${index}`;
+}
+
+export function galleryPartImageId(
+	owner: string,
+	part: AttachmentPart,
+	index: number,
+): string {
+	return JSON.stringify([owner, "part", attachmentPartKey(part, index)]);
+}
+
 function userImages(content: readonly UserContent[]): ItemImage[] {
-	return parseAttachmentTags(userMessageText({ content }))
+	const fromTags: ItemImage[] = parseAttachmentTags(
+		userMessageText({ content }),
+	)
 		.attachments.filter((attachment) => attachment.type.startsWith("image/"))
 		.map((attachment) => ({
+			kind: "path",
 			path: attachment.path,
 			mimeType: attachment.type,
 			name: attachmentDisplayName(attachment),
 		}));
+
+	const parts = content.flatMap((part) =>
+		part.type === "attachment" ? [part] : [],
+	);
+	const fromParts: ItemImage[] = [];
+	for (let index = 0; index < parts.length; index++) {
+		const part = parts[index];
+		if (!part || !part.mimeType.startsWith("image/")) continue;
+		fromParts.push({
+			kind: "part",
+			key: `part:${attachmentPartKey(part, index)}`,
+			part,
+			mimeType: part.mimeType,
+			name: part.name,
+		});
+	}
+
+	return [...fromTags, ...fromParts];
 }
 
 function itemImages(item: Item): ItemImage[] {
@@ -53,6 +106,7 @@ function itemImages(item: Item): ItemImage[] {
 			return ((item as AgentMessage | ToolCall).attachments ?? [])
 				.filter(isImageAttachment)
 				.map((image) => ({
+					kind: "path" as const,
 					path: image.path,
 					mimeType: image.mimeType,
 					alt: image.alt,
@@ -95,6 +149,19 @@ export function galleryImages(rows: readonly TranscriptRow[]): GalleryImage[] {
 		for (const item of rowItems(row)) {
 			const owner = transcriptItemKey(item);
 			for (const image of itemImages(item)) {
+				if (image.kind === "part") {
+					if (seen.has(image.key)) continue;
+					seen.add(image.key);
+					const partKey = image.key.slice("part:".length);
+					images.push({
+						kind: "part",
+						id: JSON.stringify([owner, "part", partKey]),
+						part: image.part,
+						mimeType: image.mimeType,
+						filename: image.name,
+					});
+					continue;
+				}
 				if (seen.has(image.path)) continue;
 				seen.add(image.path);
 				images.push({

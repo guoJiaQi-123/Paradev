@@ -33,6 +33,7 @@ import { useLocalHostService } from "renderer/routes/_authenticated/providers/Lo
 import { useNotificationStore } from "renderer/stores/notifications";
 import { useReleaseNotesCardStore } from "renderer/stores/release-notes-card";
 import { useSidebarSectionsCollapseStore } from "renderer/stores/sidebar-sections-collapse";
+import { DashboardSidebarArchivedSection } from "./components/DashboardSidebarArchivedSection";
 import { DashboardSidebarBulkActions } from "./components/DashboardSidebarBulkActions";
 import { DashboardSidebarBulkDeleteMount } from "./components/DashboardSidebarBulkDeleteMount";
 import { DashboardSidebarChannelsSection } from "./components/DashboardSidebarChannelsSection";
@@ -166,6 +167,7 @@ const DashboardSidebarContent = memo(function DashboardSidebarContent({
 	const {
 		groups,
 		hiddenProjects,
+		archivedWorkspaces,
 		pinnedWorkspaces,
 		sessionWorkspaces,
 		sessionChildren,
@@ -175,11 +177,17 @@ const DashboardSidebarContent = memo(function DashboardSidebarContent({
 	} = useDashboardSidebarData();
 	const {
 		deleteSection,
+		ensureWorkspaceInSidebar,
 		reorderProjects,
 		renameSection,
 		setProjectHidden,
 		toggleSectionCollapsed,
 	} = useDashboardSidebarState();
+	const restoreArchivedWorkspace = useCallback(
+		(workspaceId: string, projectId: string | null) =>
+			ensureWorkspaceInSidebar(workspaceId, projectId),
+		[ensureWorkspaceInSidebar],
+	);
 	const showHiddenProject = useCallback(
 		(projectId: string) => setProjectHidden(projectId, false),
 		[setProjectHidden],
@@ -505,6 +513,13 @@ const DashboardSidebarContent = memo(function DashboardSidebarContent({
 							? t({ message: "No cloud workspaces" })
 							: t({ message: "No local workspaces" })}
 				</div>
+			)}
+			{!isCollapsed && (
+				<DashboardSidebarArchivedSection
+					workspaces={archivedWorkspaces}
+					activeWorkspaceId={activeWorkspaceId}
+					onRestore={restoreArchivedWorkspace}
+				/>
 			)}
 		</>
 	);

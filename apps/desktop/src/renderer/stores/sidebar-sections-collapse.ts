@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { devtools, persist } from "zustand/middleware";
 
 export type SidebarSectionKey =
+	| "archived"
 	| "channels"
 	| "cloud"
 	| "devs"
@@ -22,6 +23,7 @@ export const useSidebarSectionsCollapseStore =
 			persist(
 				(set) => ({
 					collapsed: {
+						archived: true,
 						channels: false,
 						cloud: false,
 						devs: false,
@@ -47,6 +49,7 @@ export const useSidebarSectionsCollapseStore =
 							const state = persisted as { isCollapsed?: boolean };
 							return {
 								collapsed: {
+									archived: true,
 									channels: false,
 									cloud: false,
 									devs: false,
@@ -56,9 +59,20 @@ export const useSidebarSectionsCollapseStore =
 								},
 							};
 						}
-						// v1 predates the cloud section; an absent key reads as
-						// expanded, which is the default we want anyway.
-						return persisted as SidebarSectionsCollapseState;
+						const state = persisted as Partial<SidebarSectionsCollapseState>;
+						return {
+							...state,
+							collapsed: {
+								archived: true,
+								channels: false,
+								cloud: false,
+								devs: false,
+								pinned: false,
+								sessions: false,
+								workspaces: false,
+								...state.collapsed,
+							},
+						} as SidebarSectionsCollapseState;
 					},
 				},
 			),

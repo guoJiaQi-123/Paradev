@@ -38,6 +38,7 @@ import {
 import { useWorkspaceTransactionsStore } from "renderer/stores/workspace-creates";
 import { useShallow } from "zustand/react/shallow";
 import type {
+	DashboardSidebarArchivedWorkspace,
 	DashboardSidebarGithubHold,
 	DashboardSidebarHiddenProject,
 	DashboardSidebarPinnedWorkspace,
@@ -865,9 +866,39 @@ export function useDashboardSidebarData() {
 	);
 	const pinnedWorkspaces = useJsonStable(decoratedPinnedWorkspaces);
 
+	const archivedWorkspaces = useMemo<DashboardSidebarArchivedWorkspace[]>(
+		() =>
+			rawSidebarWorkspaces
+				.filter((workspace) => workspace.isHidden === true)
+				.map((workspace) => {
+					const project = workspace.projectId
+						? hostProjectsByKey.get(workspace.projectId)
+						: undefined;
+					return {
+						id: workspace.id,
+						projectId: workspace.projectId,
+						projectName: project?.name ?? null,
+						projectIconUrl: project ? resolveProjectIconUrl(project) : null,
+						projectColor: project?.color ?? null,
+						name: workspace.name,
+						branch: workspace.branch,
+						type: workspace.type,
+						updatedAt: workspace.updatedAt,
+						lastActivityAt: workspace.lastActivityAt,
+					};
+				})
+				.sort((left, right) => {
+					const leftTime = left.lastActivityAt ?? left.updatedAt.getTime();
+					const rightTime = right.lastActivityAt ?? right.updatedAt.getTime();
+					return rightTime - leftTime || left.name.localeCompare(right.name);
+				}),
+		[rawSidebarWorkspaces, hostProjectsByKey],
+	);
+
 	return {
 		groups,
 		hiddenProjects: allHiddenProjects,
+		archivedWorkspaces,
 		pinnedWorkspaces,
 		sessionWorkspaces,
 		sessionChildren: sessions.children,

@@ -26,6 +26,10 @@ import {
 	splitByElements,
 } from "../../../../utils/messageElements";
 import { CopyButton } from "../../../CopyButton";
+import {
+	attachmentPartKey,
+	galleryPartImageId,
+} from "../../utils/galleryImages";
 import { AttachmentImage } from "../AttachmentImage";
 import { MessageTime } from "../MessageTime";
 import { AttachmentPartImage } from "./components/AttachmentPartImage";
@@ -95,9 +99,9 @@ export function UserMessageRow({
 	const parts = item.content.flatMap((content) =>
 		content.type === "attachment" ? [content] : [],
 	);
-	const partKey = (part: (typeof parts)[number], index: number) =>
-		part.fileId ?? part.attachmentId ?? `${part.name}-${index}`;
-	const imageParts = parts.filter((part) => part.mimeType.startsWith("image/"));
+	const imageParts = parts
+		.map((part, index) => ({ part, index }))
+		.filter(({ part }) => part.mimeType.startsWith("image/"));
 	const files = [
 		...attachments
 			.filter((attachment) => !attachment.type.startsWith("image/"))
@@ -109,7 +113,7 @@ export function UserMessageRow({
 		...parts
 			.filter((part) => !part.mimeType.startsWith("image/"))
 			.map((part, index) => ({
-				key: partKey(part, index),
+				key: attachmentPartKey(part, index),
 				name: part.name,
 				mediaType: part.mimeType,
 			})),
@@ -181,8 +185,16 @@ export function UserMessageRow({
 							type={image.type}
 						/>
 					))}
-					{imageParts.map((part, index) => (
-						<AttachmentPartImage key={partKey(part, index)} part={part} />
+					{imageParts.map(({ part, index }) => (
+						<AttachmentPartImage
+							galleryId={galleryPartImageId(
+								transcriptItemKey(item),
+								part,
+								index,
+							)}
+							key={attachmentPartKey(part, index)}
+							part={part}
+						/>
 					))}
 				</div>
 			)}

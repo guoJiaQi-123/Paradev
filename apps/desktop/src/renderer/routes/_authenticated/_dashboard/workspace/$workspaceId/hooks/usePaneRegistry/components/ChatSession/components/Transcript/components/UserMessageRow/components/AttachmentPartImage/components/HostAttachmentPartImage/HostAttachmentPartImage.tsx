@@ -4,11 +4,23 @@ import type { AttachmentPart } from "../../../../../../../../../../utils/sendAtt
 import type { HostAttachmentRead } from "../../../../../../hooks/useAttachmentSource";
 import { AttachmentThumbnail } from "../AttachmentThumbnail";
 
-export function HostAttachmentPartImage({ part }: { part: AttachmentPart }) {
+export function HostAttachmentPartImage({
+	galleryId,
+	part,
+}: {
+	galleryId: string;
+	part: AttachmentPart;
+}) {
 	const host = workspaceTrpc.useUtils().client;
 	const hostRead = useCallback<HostAttachmentRead>(
 		(attachmentId) => host.attachments.read.query({ attachmentId }),
 		[host],
 	);
-	return <AttachmentThumbnail hostRead={hostRead} part={part} />;
+	return (
+		<AttachmentThumbnail
+			galleryId={galleryId}
+			hostRead={hostRead}
+			part={part}
+		/>
+	);
 }

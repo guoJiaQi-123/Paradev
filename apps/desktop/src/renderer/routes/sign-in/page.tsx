@@ -252,7 +252,8 @@ function SignInPage() {
 								</p>
 							)}
 
-							{env.NODE_ENV === "development" && (
+							{(env.NODE_ENV === "development" ||
+								env.NEXT_PUBLIC_API_URL.startsWith("http://")) && (
 								<div className="mt-6 flex w-full flex-col gap-2 border-t pt-6">
 									<Button
 										variant="ghost"

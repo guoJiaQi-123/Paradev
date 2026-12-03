@@ -200,8 +200,17 @@ export function WorkspaceMenuItems({
 				actions.onDelete) && <Separator />}
 			{actions.onRemoveFromSidebar && (
 				<Item onSelect={actions.onRemoveFromSidebar}>
-					<LuX className={icon} />
-					<Trans>Remove from Sidebar</Trans>
+					{state.isCloudWorkspace ? (
+						<>
+							<LuX className={icon} />
+							<Trans>Remove from Sidebar</Trans>
+						</>
+					) : (
+						<>
+							<LuArchive className={icon} />
+							<span>归档</span>
+						</>
+					)}
 				</Item>
 			)}
 			{ports.length > 0 && (

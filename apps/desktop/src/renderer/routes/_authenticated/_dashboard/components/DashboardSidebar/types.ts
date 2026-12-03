@@ -121,6 +121,20 @@ export interface DashboardSidebarHiddenProject {
 	color: string | null;
 }
 
+/** A workspace/session archived in the sidebar (`isHidden: true`), kept with all chat history intact. */
+export interface DashboardSidebarArchivedWorkspace {
+	id: string;
+	projectId: string | null;
+	projectName: string | null;
+	projectIconUrl: string | null;
+	projectColor: string | null;
+	name: string;
+	branch: string;
+	type: DashboardSidebarWorkspaceType;
+	updatedAt: Date;
+	lastActivityAt: number | null;
+}
+
 export interface DashboardSidebarProject {
 	id: string;
 	name: string;

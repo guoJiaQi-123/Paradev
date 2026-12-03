@@ -23,23 +23,27 @@ export type HostAttachmentRead = (
  * Without `hostRead`, only parts stored in the cloud can show.
  */
 export function useAttachmentSource(
-	part: AttachmentPart,
+	part: AttachmentPart | null,
 	hostRead: HostAttachmentRead | null,
+	{ full = false }: { full?: boolean } = {},
 ): {
 	src: string | null;
 	isLoading: boolean;
+	isError: boolean;
 } {
 	const showable =
-		isThumbnailable(part) &&
+		part !== null &&
+		(full ? part.mimeType.startsWith("image/") : isThumbnailable(part)) &&
 		Boolean(part.fileId || (hostRead && part.attachmentId));
 	const query = useQuery({
-		queryKey: attachmentSourceKey(part),
+		queryKey: part ? attachmentSourceKey(part) : (["attachment", "none"] as const),
 		enabled: showable,
 		staleTime: Number.POSITIVE_INFINITY,
 		gcTime: HOUR_MS,
 		retry: 1,
-		queryFn: () =>
-			readAttachmentSource(part, {
+		queryFn: () => {
+			if (!part) return null;
+			return readAttachmentSource(part, {
 				cloudUrl: resolveCloudUrl,
 				fetchBlob: async (url) => {
 					const response = await fetch(url);
@@ -49,10 +53,12 @@ export function useAttachmentSource(
 					if (!hostRead) throw new Error("No workspace host to read from");
 					return hostRead(attachmentId);
 				},
-			}),
+			});
+		},
 	});
 	return {
 		src: showable ? (query.data ?? null) : null,
 		isLoading: showable && query.isPending,
+		isError: showable && (query.isError || (query.isSuccess && !query.data)),
 	};
 }

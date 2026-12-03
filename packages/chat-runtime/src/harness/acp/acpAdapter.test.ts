@@ -7669,6 +7669,45 @@ describe("AcpAdapter when the agent fails", () => {
 		await adapter.dispose();
 	});
 
+	it("keeps reasoning text separate from agent_message when both share the same messageId", async () => {
+		const agent = new FakeAcpAgent();
+		agent.holdPrompts = true;
+		const { adapter, events } = startAdapter(agent);
+		await flush();
+
+		adapter.prompt([{ type: "text", text: "summarize" }]);
+		await flush();
+
+		agent.notify("sess-1", {
+			sessionUpdate: "agent_thought_chunk",
+			messageId: "msg_shared_1",
+			content: { type: "text", text: "internal thought " },
+		});
+		agent.notify("sess-1", {
+			sessionUpdate: "agent_thought_chunk",
+			messageId: "msg_shared_1",
+			content: { type: "text", text: "step 2." },
+		});
+		agent.notify("sess-1", {
+			sessionUpdate: "agent_message_chunk",
+			messageId: "msg_shared_1",
+			content: { type: "text", text: "Final answer." },
+		});
+		agent.releasePrompts("end_turn");
+		await flush();
+
+		const reasoning = itemsOf(events)
+			.filter((i) => i.kind === "reasoning")
+			.at(-1);
+		const message = itemsOf(events)
+			.filter((i) => i.kind === "agent_message")
+			.at(-1);
+		expect(reasoning).toMatchObject({ text: "internal thought step 2." });
+		expect(message).toMatchObject({ text: "Final answer." });
+
+		await adapter.dispose();
+	});
+
 	it("answers a pending approval as cancelled when the turn is stopped", async () => {
 		const agent = new FakeAcpAgent();
 		agent.holdPrompts = true;

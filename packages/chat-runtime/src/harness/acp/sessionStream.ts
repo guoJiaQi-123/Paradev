@@ -241,14 +241,25 @@ export class SessionStream {
 		this.open = null;
 		this.emitText(open, "flushed");
 		if (open.messageId)
-			this.messages.set(open.messageId, {
-				text: open.text,
-				shown: open.shown,
-				attachments: open.attachments,
-				startedAtMs: open.startedAtMs,
-				...(open.model ? { model: open.model } : {}),
-				...(open.from ? { from: open.from } : {}),
-			});
+			this.messages.set(
+				this.messageKey(open.kind, open.turnId, open.messageId),
+				{
+					text: open.text,
+					shown: open.shown,
+					attachments: open.attachments,
+					startedAtMs: open.startedAtMs,
+					...(open.model ? { model: open.model } : {}),
+					...(open.from ? { from: open.from } : {}),
+				},
+			);
+	}
+
+	private messageKey(
+		kind: TextKind,
+		turnId: string,
+		messageId: string,
+	): string {
+		return `${kind}${this.turnScope(turnId)}:${messageId}`;
 	}
 
 	private turnScope(turnId: string): string {
@@ -311,7 +322,9 @@ export class SessionStream {
 		)
 			return open;
 		this.flush();
-		const flushed = messageId ? this.messages.get(messageId) : undefined;
+		const flushed = messageId
+			? this.messages.get(this.messageKey(kind, turnId, messageId))
+			: undefined;
 		const next: OpenText = {
 			itemId: `${this.options.idPrefix}${kind}${this.turnScope(turnId)}:${messageId ?? this.options.mintId()}`,
 			kind,

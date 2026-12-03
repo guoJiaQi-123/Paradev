@@ -73,7 +73,7 @@ export function TranscriptFindBar({
 		<search
 			onKeyDown={onKeyDown}
 			aria-label={t({ message: "Find in Chat" })}
-			className="absolute top-1 right-1 z-10 flex max-w-[calc(100%-0.5rem)] items-center rounded bg-popover/95 pl-2 pr-0.5 shadow-lg ring-1 ring-border/40 backdrop-blur"
+			className="absolute top-2 right-[calc(var(--pane-aside-inset,0px)+0.5rem)] z-20 flex max-w-[calc(100%-var(--pane-aside-inset,0px)-1rem)] items-center rounded bg-popover/95 pl-2 pr-0.5 shadow-lg ring-1 ring-border/40 backdrop-blur"
 		>
 			<input
 				autoCapitalize="off"

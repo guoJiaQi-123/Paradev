@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import type { TranscriptRow } from "../transcriptRows";
-import { galleryImageId, galleryImages } from "./galleryImages";
+import {
+	galleryImageId,
+	galleryImages,
+	galleryPartImageId,
+} from "./galleryImages";
 
 const DIR = ".superset/attachments";
 
@@ -164,5 +168,49 @@ describe("galleryImages", () => {
 			},
 		];
 		expect(galleryImages(rows)).toEqual([]);
+	});
+
+	test("includes user attachment parts that are images and skips non-images", () => {
+		const imagePart = {
+			type: "attachment" as const,
+			attachmentId: "att-1",
+			name: "shot.png",
+			mimeType: "image/png",
+			sizeBytes: 1024,
+		};
+		const pdfPart = {
+			type: "attachment" as const,
+			attachmentId: "att-2",
+			name: "spec.pdf",
+			mimeType: "application/pdf",
+			sizeBytes: 2048,
+		};
+		const rows: TranscriptRow[] = [
+			{
+				kind: "item",
+				key: "client-u3",
+				groupStart: true,
+				item: {
+					id: "u3",
+					kind: "user_message",
+					clientId: "client-u3",
+					startedAtMs: 0,
+					content: [
+						{ type: "text", text: "see screenshot" },
+						pdfPart,
+						imagePart,
+					],
+				},
+			},
+		];
+		expect(galleryImages(rows)).toEqual([
+			{
+				kind: "part",
+				id: galleryPartImageId("client-u3", imagePart, 1),
+				part: imagePart,
+				mimeType: "image/png",
+				filename: "shot.png",
+			},
+		]);
 	});
 });
