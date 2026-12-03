@@ -822,7 +822,8 @@ export function DailyPlanPage() {
 					).terminalAgents.listByWorkspace.query({ workspaceId: wsId }),
 				),
 				enabled: Boolean(hostUrl),
-				staleTime: 10_000,
+				staleTime: 5_000,
+				refetchInterval: 5_000,
 			};
 		}),
 	});
@@ -843,7 +844,13 @@ export function DailyPlanPage() {
 					state = "permission";
 					break;
 				}
-				if (st === "working") {
+				const hasBackgroundTask = (b.backgroundTasks ?? []).some(
+					(task) =>
+						task.kind !== "subagent" ||
+						task.subagentStatus === undefined ||
+						task.subagentStatus === "running",
+				);
+				if (st === "working" || hasBackgroundTask) {
 					state = "working";
 				}
 			}
