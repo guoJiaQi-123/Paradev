@@ -13,6 +13,20 @@ export interface PlanWorkspaceLink {
 	name: string;
 }
 
+export type RecurringFrequency = "daily" | "weekdays" | "weekly";
+
+export interface RecurringRule {
+	id: string;
+	priority: PlanPriority;
+	title: string;
+	notes?: string;
+	frequency: RecurringFrequency;
+	startDate: string;
+	days: number;
+	endDate: string;
+	createdAt: string;
+}
+
 export interface PlanItem {
 	id: string;
 	priority: PlanPriority;
@@ -25,6 +39,7 @@ export interface PlanItem {
 	workspaceName?: string | null;
 	projectName?: string | null;
 	source?: string;
+	recurringId?: string | null;
 }
 
 export function getItemWorkspaces(item: PlanItem): PlanWorkspaceLink[] {

@@ -1,5 +1,6 @@
 import { toast } from "@superset/ui/sonner";
 import { cn } from "@superset/ui/utils";
+import { useQueries } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
 	ArrowRight,
@@ -16,15 +17,25 @@ import {
 	Play,
 	Plus,
 	RefreshCw,
+	Repeat,
 	Sparkles,
 	Trash2,
 	Unlink,
 	UploadCloud,
+	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { env } from "renderer/env.renderer";
+import {
+	getTerminalAgentBindingsQueryKey,
+	type TerminalAgentBinding,
+} from "renderer/hooks/host-service/useTerminalAgentBindings";
+import { deriveTerminalAgentStatus } from "renderer/hooks/host-service/useTerminalAgentStatuses";
+import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
+import { hostQueryFn } from "renderer/lib/hostQueryFn";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
+import { useNotificationStore } from "renderer/stores/notifications";
 import { MonthCalendarView } from "./MonthCalendarView";
 import {
 	type DailySummary,
@@ -42,6 +53,8 @@ import {
 	type PlanItemStatus,
 	type PlanPriority,
 	type PlanViewMode,
+	type RecurringFrequency,
+	type RecurringRule,
 	shiftDate,
 	shiftMonthKey,
 	shiftWeekKey,
@@ -65,7 +78,9 @@ function apiUrl(path: string): string {
 
 export function DailyPlanPage() {
 	const navigate = useNavigate();
-	const { workspaces: allWorkspaces } = useHostWorkspaces();
+	const { workspaces: allWorkspaces, cache: hostWorkspacesCache } =
+		useHostWorkspaces();
+	const terminalSeenAt = useNotificationStore((state) => state.terminalSeenAt);
 
 	const [view, setView] = useState<PlanViewMode>("day");
 	const [date, setDate] = useState<string>(() => todayBeijing());
@@ -87,6 +102,18 @@ export function DailyPlanPage() {
 
 	const [monthPlan, setMonthPlan] = useState<MonthPlanRecord | null>(null);
 	const [monthDays, setMonthDays] = useState<MonthDaySummary[]>([]);
+
+	// Recurring rules state
+	const [recurringRules, setRecurringRules] = useState<RecurringRule[]>([]);
+	const [recurringOpen, setRecurringOpen] = useState(false);
+	const [recTitle, setRecTitle] = useState("");
+	const [recPriority, setRecPriority] = useState<PlanPriority>("P1");
+	const [recFreq, setRecFreq] = useState<RecurringFrequency>("daily");
+	const [recDays, setRecDays] = useState<number>(30);
+	const [creatingRec, setCreatingRec] = useState(false);
+	const [quickRepeat, setQuickRepeat] = useState<
+		"once" | "daily30" | "weekdays30" | "weekly30"
+	>("once");
 
 	const [loading, setLoading] = useState(false);
 	const [saving, setSaving] = useState(false);
@@ -178,6 +205,21 @@ export function DailyPlanPage() {
 			setLoading(false);
 		}
 	}, []);
+
+	const fetchRecurring = useCallback(async () => {
+		try {
+			const res = await fetch(apiUrl("/api/daily-plan?view=recurring"));
+			if (!res.ok) return;
+			const data = (await res.json()) as { rules?: RecurringRule[] };
+			setRecurringRules(data.rules ?? []);
+		} catch {
+			// ignore
+		}
+	}, []);
+
+	useEffect(() => {
+		void fetchRecurring();
+	}, [fetchRecurring]);
 
 	useEffect(() => {
 		if (view === "day") void fetchDay(date);
@@ -297,6 +339,96 @@ export function DailyPlanPage() {
 			void navigate({ to: "/new-workspace" });
 		},
 		[navigate],
+	);
+
+	const handleCreateRecurring = useCallback(
+		async (params: {
+			title: string;
+			priority: PlanPriority;
+			frequency: RecurringFrequency;
+			days: number;
+			startDate?: string;
+		}) => {
+			const title = params.title.trim();
+			if (!title) return;
+			setCreatingRec(true);
+			try {
+				const res = await fetch(apiUrl("/api/daily-plan"), {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						action: "create-recurring",
+						rule: {
+							title,
+							priority: params.priority,
+							frequency: params.frequency,
+							days: params.days,
+							startDate: params.startDate ?? date,
+						},
+					}),
+				});
+				const data = (await res.json()) as {
+					ok?: boolean;
+					createdCount?: number;
+					error?: string;
+				};
+				if (!res.ok || !data.ok) {
+					toast.error(data.error ?? "创建周期任务失败");
+					return;
+				}
+				toast.success(
+					`已创建周期任务「${title}」，已写入未来 ${data.createdCount ?? 0} 天`,
+				);
+				void fetchRecurring();
+				if (view === "day") void fetchDay(date);
+				else if (view === "week") void fetchWeek(weekKey);
+				else void fetchMonth(monthKey);
+			} catch (err) {
+				toast.error(
+					err instanceof Error ? `创建失败：${err.message}` : "创建失败",
+				);
+			} finally {
+				setCreatingRec(false);
+			}
+		},
+		[date, weekKey, monthKey, view, fetchRecurring, fetchDay, fetchWeek, fetchMonth],
+	);
+
+	const handleDeleteRecurring = useCallback(
+		async (rule: RecurringRule) => {
+			try {
+				const res = await fetch(apiUrl("/api/daily-plan"), {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						action: "delete-recurring",
+						ruleId: rule.id,
+						removeFuture: true,
+					}),
+				});
+				const data = (await res.json()) as {
+					ok?: boolean;
+					removedCount?: number;
+					error?: string;
+				};
+				if (!res.ok || !data.ok) {
+					toast.error(data.error ?? "停止周期任务失败");
+					return;
+				}
+				toast.success(
+					`已停止「${rule.title}」，清理了 ${data.removedCount ?? 0} 条未来未完成任务`,
+				);
+				void fetchRecurring();
+				if (view === "day") void fetchDay(date);
+				else if (view === "week") void fetchWeek(weekKey);
+				else void fetchMonth(monthKey);
+			} catch (err) {
+				toast.error(
+					err instanceof Error ? `操作失败：${err.message}` : "操作失败",
+				);
+			}
+		},
+		[date, weekKey, monthKey, view, fetchRecurring, fetchDay, fetchWeek, fetchMonth],
 	);
 
 	const handleCarryItemToNextDay = useCallback(
@@ -527,6 +659,82 @@ export function DailyPlanPage() {
 		}
 	};
 
+	const liveWorkspaceById = useMemo(
+		() => new Map(allWorkspaces.map((ws) => [ws.id, ws])),
+		[allWorkspaces],
+	);
+
+	const resolveWorkspaceName = useCallback(
+		(workspaceId: string, fallback: string): string => {
+			const live = liveWorkspaceById.get(workspaceId);
+			return live?.name || live?.branch || fallback || "已关联工作区";
+		},
+		[liveWorkspaceById],
+	);
+
+	const allLinkedWorkspaceIdsForStatus = useMemo(() => {
+		const ids = new Set<string>();
+		for (const it of dayPlan?.items ?? []) {
+			for (const w of getItemWorkspaces(it)) ids.add(w.id);
+		}
+		for (const it of weekPlan?.items ?? []) {
+			for (const w of getItemWorkspaces(it)) ids.add(w.id);
+		}
+		for (const d of dailySummaries) {
+			for (const it of d.items) {
+				for (const w of getItemWorkspaces(it)) ids.add(w.id);
+			}
+		}
+		for (const it of monthPlan?.items ?? []) {
+			for (const w of getItemWorkspaces(it)) ids.add(w.id);
+		}
+		return [...ids];
+	}, [dayPlan, weekPlan, dailySummaries, monthPlan]);
+
+	const bindingQueries = useQueries({
+		queries: allLinkedWorkspaceIdsForStatus.map((wsId) => {
+			const liveWs = liveWorkspaceById.get(wsId);
+			const hostUrl = liveWs
+				? hostWorkspacesCache.resolveHostUrl(liveWs.hostId)
+				: null;
+			return {
+				queryKey: getTerminalAgentBindingsQueryKey(wsId),
+				queryFn: hostQueryFn(hostUrl, (resolvedHostUrl) =>
+					getHostServiceClientByUrl(
+						resolvedHostUrl,
+					).terminalAgents.listByWorkspace.query({ workspaceId: wsId }),
+				),
+				enabled: Boolean(hostUrl),
+				staleTime: 10_000,
+			};
+		}),
+	});
+
+	const workspaceActivityById = useMemo(() => {
+		const map = new Map<string, "working" | "permission" | "idle">();
+		for (let i = 0; i < allLinkedWorkspaceIdsForStatus.length; i += 1) {
+			const wsId = allLinkedWorkspaceIdsForStatus[i];
+			const rows = (bindingQueries[i]?.data ?? []) as TerminalAgentBinding[];
+			let state: "working" | "permission" | "idle" = "idle";
+			for (const b of rows) {
+				const st = deriveTerminalAgentStatus({
+					lastEventType: b.lastEventType,
+					lastEventAt: b.lastEventAt,
+					lastSeenAt: terminalSeenAt[b.terminalId],
+				});
+				if (st === "permission") {
+					state = "permission";
+					break;
+				}
+				if (st === "working") {
+					state = "working";
+				}
+			}
+			map.set(wsId, state);
+		}
+		return map;
+	}, [allLinkedWorkspaceIdsForStatus, bindingQueries, terminalSeenAt]);
+
 	const linkedWorkspaceIds = useMemo(() => {
 		const set = new Set<string>();
 		for (const it of dayPlan?.items ?? []) {
@@ -612,6 +820,24 @@ export function DailyPlanPage() {
 		const addNew = () => {
 			const title = newTitle.trim();
 			if (!title) return;
+			if (target.view === "day" && quickRepeat !== "once") {
+				const frequency: RecurringFrequency =
+					quickRepeat === "weekdays30"
+						? "weekdays"
+						: quickRepeat === "weekly30"
+							? "weekly"
+							: "daily";
+				void handleCreateRecurring({
+					title,
+					priority: newPriority,
+					frequency,
+					days: 30,
+					startDate: target.key,
+				});
+				setNewTitle("");
+				setQuickRepeat("once");
+				return;
+			}
 			onUpdateItems((prev) => [
 				...prev,
 				{
@@ -628,7 +854,7 @@ export function DailyPlanPage() {
 		return (
 			<div className={cn("flex flex-col", compact ? "gap-2.5" : "gap-4")}>
 				{/* Quick add composer */}
-				<div className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/20 p-1.5">
+				<div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/20 p-1.5">
 					<div className="inline-flex shrink-0 items-center rounded-md border border-border/50 bg-background p-0.5 text-xs">
 						{(["P0", "P1", "P2"] as const).map((p) => (
 							<button
@@ -663,12 +889,38 @@ export function DailyPlanPage() {
 									? "写一条本周关键目标，回车添加..."
 									: "写一条本月关键目标，回车添加..."
 						}
-						className="min-w-0 flex-1 bg-transparent px-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
+						className="min-w-[160px] flex-1 bg-transparent px-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
 					/>
+					{target.view === "day" && (
+						<select
+							aria-label="重复周期"
+							value={quickRepeat}
+							onChange={(e) =>
+								setQuickRepeat(
+									e.target.value as
+										| "once"
+										| "daily30"
+										| "weekdays30"
+										| "weekly30",
+								)
+							}
+							className={cn(
+								"shrink-0 rounded-md border px-2 py-1 text-[11px] outline-none",
+								quickRepeat !== "once"
+									? "border-sky-500/40 bg-sky-500/15 text-sky-300"
+									: "border-border/60 bg-background text-muted-foreground",
+							)}
+						>
+							<option value="once">单次</option>
+							<option value="daily30">每天 · 未来30天</option>
+							<option value="weekdays30">工作日 · 未来30天</option>
+							<option value="weekly30">每周 · 未来30天</option>
+						</select>
+					)}
 					<button
 						type="button"
 						onClick={addNew}
-						disabled={!newTitle.trim()}
+						disabled={!newTitle.trim() || creatingRec}
 						className="inline-flex shrink-0 items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-40"
 					>
 						<Plus className="size-3.5" />
@@ -988,41 +1240,92 @@ export function DailyPlanPage() {
 
 														{/* Action bar & linked workspaces */}
 														<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-															{linkedWorkspaces.map((ws) => (
-																<span
-																	key={ws.id}
-																	className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300"
-																>
-																	<button
-																		type="button"
-																		onClick={() => handleOpenWorkspace(ws.id)}
-																		className="inline-flex items-center gap-1 hover:underline"
-																	>
-																		<Link2 className="size-3 shrink-0" />
-																		<span className="max-w-[180px] truncate">
-																			{ws.name}
-																		</span>
-																	</button>
-																	<button
-																		type="button"
-																		title="解除此工作区关联"
-																		onClick={() =>
-																			onUpdateItems((prev) =>
-																				prev.map((x) => {
-																					if (x.id !== item.id) return x;
-																					const nextWs = getItemWorkspaces(
-																						x,
-																					).filter((w) => w.id !== ws.id);
-																					return withItemWorkspaces(x, nextWs);
-																				}),
-																			)
+															{linkedWorkspaces.map((ws) => {
+																const liveName = resolveWorkspaceName(
+																	ws.id,
+																	ws.name,
+																);
+																const activity =
+																	workspaceActivityById.get(ws.id) ?? "idle";
+																const isWorking = activity === "working";
+																const isPermission = activity === "permission";
+																return (
+																	<span
+																		key={ws.id}
+																		title={
+																			isWorking
+																				? `${liveName} · Agent 运行中`
+																				: isPermission
+																					? `${liveName} · 等待确认`
+																					: liveName
 																		}
-																		className="ml-0.5 opacity-70 hover:opacity-100"
+																		className={cn(
+																			"inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition-all",
+																			isWorking
+																				? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]"
+																				: isPermission
+																					? "border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
+																					: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+																		)}
 																	>
-																		<Unlink className="size-2.5" />
-																	</button>
-																</span>
-															))}
+																		<button
+																			type="button"
+																			onClick={() => handleOpenWorkspace(ws.id)}
+																			className="inline-flex items-center gap-1.5 hover:underline"
+																		>
+																			{isWorking || isPermission ? (
+																				<span className="relative flex size-2 shrink-0">
+																					<span
+																						className={cn(
+																							"absolute inline-flex h-full w-full animate-ping rounded-full opacity-75",
+																							isWorking
+																								? "bg-emerald-400"
+																								: "bg-amber-400",
+																						)}
+																					/>
+																					<span
+																						className={cn(
+																							"relative inline-flex size-2 rounded-full",
+																							isWorking
+																								? "bg-emerald-400"
+																								: "bg-amber-400",
+																						)}
+																					/>
+																				</span>
+																			) : (
+																				<Link2 className="size-3 shrink-0" />
+																			)}
+																			<span className="max-w-[180px] truncate">
+																				{liveName}
+																			</span>
+																			{isWorking && (
+																				<Loader2 className="size-2.5 shrink-0 animate-spin text-emerald-300" />
+																			)}
+																		</button>
+																		<button
+																			type="button"
+																			title="解除此工作区关联"
+																			onClick={() =>
+																				onUpdateItems((prev) =>
+																					prev.map((x) => {
+																						if (x.id !== item.id) return x;
+																						const nextWs = getItemWorkspaces(
+																							x,
+																						).filter((w) => w.id !== ws.id);
+																						return withItemWorkspaces(
+																							x,
+																							nextWs,
+																						);
+																					}),
+																				)
+																			}
+																			className="ml-0.5 opacity-70 hover:opacity-100"
+																		>
+																			<Unlink className="size-2.5" />
+																		</button>
+																	</span>
+																);
+															})}
 															<button
 																type="button"
 																title="新建工作区去执行（创建后自动绑定到此目标）"
@@ -1065,10 +1368,10 @@ export function DailyPlanPage() {
 																<ListTree className="size-3" />
 																<span>+ 子目标</span>
 															</button>
-															{carryFromDate && item.status !== "done" && (
+															{carryFromDate && (
 																<button
 																	type="button"
-																	title="将此目标（含子目标与工作区关联）平移到明天的计划中"
+																	title="将此目标（含子目标与工作区关联）平移到明天的计划中；若今天已完成则明天重置为待办"
 																	onClick={() => {
 																		if (item.status === "todo") {
 																			onUpdateItems((prev) =>
@@ -1276,6 +1579,24 @@ export function DailyPlanPage() {
 				</div>
 
 				<div className="flex items-center gap-2">
+					<button
+						type="button"
+						onClick={() => setRecurringOpen((v) => !v)}
+						className={cn(
+							"inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
+							recurringOpen
+								? "border-sky-500/50 bg-sky-500/15 text-sky-300"
+								: "border-border/60 bg-muted/30 text-foreground hover:bg-fill-hover",
+						)}
+					>
+						<Repeat className="size-3.5" />
+						<span>周期任务</span>
+						{recurringRules.length > 0 && (
+							<span className="rounded bg-muted px-1 font-mono text-[10px] text-muted-foreground">
+								{recurringRules.length}
+							</span>
+						)}
+					</button>
 					{view !== "month" && (
 						<>
 							<button
@@ -1331,6 +1652,141 @@ export function DailyPlanPage() {
 					</button>
 				</div>
 			</header>
+
+			{/* Collapsible Recurring Tasks Manager */}
+			{recurringOpen && (
+				<div className="shrink-0 border-b border-border/60 bg-muted/15 px-5 py-3">
+					<div className="mb-2.5 flex items-center justify-between">
+						<div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+							<Repeat className="size-3.5 text-sky-400" />
+							<span>周期性任务管理（自动铺入未来每一天）</span>
+						</div>
+						<button
+							type="button"
+							onClick={() => setRecurringOpen(false)}
+							className="text-muted-foreground hover:text-foreground"
+						>
+							<X className="size-3.5" />
+						</button>
+					</div>
+
+					<div className="flex flex-wrap items-center gap-2">
+						<select
+							aria-label="周期任务优先级"
+							value={recPriority}
+							onChange={(e) => setRecPriority(e.target.value as PlanPriority)}
+							className="rounded-md border border-border/60 bg-background px-2 py-1 font-mono text-xs text-foreground"
+						>
+							<option value="P0">P0</option>
+							<option value="P1">P1</option>
+							<option value="P2">P2</option>
+						</select>
+						<input
+							type="text"
+							value={recTitle}
+							onChange={(e) => setRecTitle(e.target.value)}
+							onKeyDown={(e) => {
+								if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+									e.preventDefault();
+									void handleCreateRecurring({
+										title: recTitle,
+										priority: recPriority,
+										frequency: recFreq,
+										days: recDays,
+										startDate: date,
+									}).then(() => setRecTitle(""));
+								}
+							}}
+							placeholder="例如：20:00 每日进展整理五栏日报 / 巡检数据 Pipeline..."
+							className="min-w-[220px] flex-1 rounded-md border border-border/60 bg-background px-2.5 py-1 text-xs text-foreground outline-none focus:border-ring"
+						/>
+						<select
+							aria-label="重复频率"
+							value={recFreq}
+							onChange={(e) =>
+								setRecFreq(e.target.value as RecurringFrequency)
+							}
+							className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs text-foreground"
+						>
+							<option value="daily">每天</option>
+							<option value="weekdays">仅工作日 (周一~周五)</option>
+							<option value="weekly">每周同日</option>
+						</select>
+						<select
+							aria-label="持续天数"
+							value={recDays}
+							onChange={(e) => setRecDays(Number(e.target.value))}
+							className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs text-foreground"
+						>
+							<option value={7}>未来 7 天</option>
+							<option value={14}>未来 14 天</option>
+							<option value={30}>未来 30 天</option>
+							<option value={60}>未来 60 天</option>
+							<option value={90}>未来 90 天</option>
+						</select>
+						<button
+							type="button"
+							disabled={!recTitle.trim() || creatingRec}
+							onClick={() =>
+								void handleCreateRecurring({
+									title: recTitle,
+									priority: recPriority,
+									frequency: recFreq,
+									days: recDays,
+									startDate: date,
+								}).then(() => setRecTitle(""))
+							}
+							className="inline-flex items-center gap-1 rounded-md bg-foreground px-3 py-1 text-xs font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-40"
+						>
+							{creatingRec ? (
+								<Loader2 className="size-3 animate-spin" />
+							) : (
+								<Plus className="size-3" />
+							)}
+							<span>生成周期任务</span>
+						</button>
+					</div>
+
+					{recurringRules.length > 0 && (
+						<div className="mt-2.5 flex flex-wrap gap-1.5">
+							{recurringRules.map((rule) => (
+								<div
+									key={rule.id}
+									className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-background/80 px-2 py-1 text-[11px]"
+								>
+									<span
+										className={cn(
+											"rounded px-1 py-0.2 font-mono text-[9px]",
+											PRIORITY_META[rule.priority].badgeClass,
+										)}
+									>
+										{rule.priority}
+									</span>
+									<span className="max-w-[200px] truncate text-foreground">
+										{rule.title}
+									</span>
+									<span className="font-mono text-[10px] text-muted-foreground">
+										{rule.frequency === "weekdays"
+											? "工作日"
+											: rule.frequency === "weekly"
+												? "每周"
+												: "每天"}{" "}
+										· {rule.startDate.slice(5)}~{rule.endDate.slice(5)}
+									</span>
+									<button
+										type="button"
+										title="停止此周期任务并清理未来未完成实例（保留历史已完成）"
+										onClick={() => void handleDeleteRecurring(rule)}
+										className="ml-0.5 text-muted-foreground hover:text-destructive"
+									>
+										<Trash2 className="size-3" />
+									</button>
+								</div>
+							))}
+						</div>
+					)}
+				</div>
+			)}
 
 			{/* Optional Lark sync conflict banner */}
 			{syncConflict && (
@@ -1390,6 +1846,8 @@ export function DailyPlanPage() {
 						setView("day");
 					}}
 					onOpenWorkspace={handleOpenWorkspace}
+					resolveWorkspaceName={resolveWorkspaceName}
+					workspaceActivityById={workspaceActivityById}
 					onLaunchNewWorkspaceForDayItem={(dayDate, item) =>
 						handleLaunchWorkspaceForItem(item, { view: "day", key: dayDate })
 					}

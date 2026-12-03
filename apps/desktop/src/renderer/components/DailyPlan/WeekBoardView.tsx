@@ -34,6 +34,11 @@ interface WeekBoardViewProps {
 	onCarryToNextDay: (fromDate: string, item: PlanItem) => void;
 	onOpenDay: (date: string) => void;
 	onOpenWorkspace: (workspaceId: string) => void;
+	resolveWorkspaceName: (workspaceId: string, fallback: string) => string;
+	workspaceActivityById: ReadonlyMap<
+		string,
+		"working" | "permission" | "idle"
+	>;
 	onLaunchNewWorkspaceForDayItem: (date: string, item: PlanItem) => void;
 	onGenerateWeekReview: () => void;
 	renderGoalList: (
@@ -50,6 +55,8 @@ export function WeekBoardView({
 	onCarryToNextDay,
 	onOpenDay,
 	onOpenWorkspace,
+	resolveWorkspaceName,
+	workspaceActivityById,
 	onLaunchNewWorkspaceForDayItem,
 	onGenerateWeekReview,
 	renderGoalList,
@@ -222,6 +229,12 @@ export function WeekBoardView({
 											const meta = PRIORITY_META[item.priority];
 											const subProg = subtaskProgress(item);
 											const linkedList = getItemWorkspaces(item);
+											const hasWorkingWs = linkedList.some(
+												(w) => workspaceActivityById.get(w.id) === "working",
+											);
+											const hasPermissionWs = linkedList.some(
+												(w) => workspaceActivityById.get(w.id) === "permission",
+											);
 											const isExpanded = expandedCardId === item.id;
 											return (
 												<div
@@ -294,7 +307,9 @@ export function WeekBoardView({
 															{linkedList.length > 0 && (
 																<button
 																	type="button"
-																	title={linkedList.map((w) => w.name).join(" / ")}
+																	title={linkedList
+																		.map((w) => resolveWorkspaceName(w.id, w.name))
+																		.join(" / ")}
 																	onClick={() => {
 																		if (linkedList.length === 1) {
 																			onOpenWorkspace(linkedList[0].id);
@@ -304,9 +319,37 @@ export function WeekBoardView({
 																			);
 																		}
 																	}}
-																	className="inline-flex items-center gap-0.5 rounded bg-emerald-500/15 px-1 py-0.2 font-mono text-[9px] text-emerald-400 hover:text-emerald-300"
+																	className={cn(
+																		"inline-flex items-center gap-1 rounded px-1 py-0.2 font-mono text-[9px] transition-colors",
+																		hasWorkingWs
+																			? "bg-emerald-500/25 text-emerald-200"
+																			: hasPermissionWs
+																				? "bg-amber-500/25 text-amber-200"
+																				: "bg-emerald-500/15 text-emerald-400 hover:text-emerald-300",
+																	)}
 																>
-																	<Link2 className="size-2.5" />
+																	{hasWorkingWs || hasPermissionWs ? (
+																		<span className="relative flex size-1.5 shrink-0">
+																			<span
+																				className={cn(
+																					"absolute inline-flex h-full w-full animate-ping rounded-full opacity-75",
+																					hasWorkingWs
+																						? "bg-emerald-400"
+																						: "bg-amber-400",
+																				)}
+																			/>
+																			<span
+																				className={cn(
+																					"relative inline-flex size-1.5 rounded-full",
+																					hasWorkingWs
+																						? "bg-emerald-400"
+																						: "bg-amber-400",
+																				)}
+																			/>
+																		</span>
+																	) : (
+																		<Link2 className="size-2.5" />
+																	)}
 																	{linkedList.length > 1 && (
 																		<span>{linkedList.length}</span>
 																	)}
@@ -315,24 +358,22 @@ export function WeekBoardView({
 														</div>
 
 														<div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-															{item.status !== "done" && (
-																<button
-																	type="button"
-																	title="明天继续（平移到下一天）"
-																	onClick={() => {
-																		if (item.status === "todo") {
-																			updateDayItem(day, item.id, (it) => ({
-																				...it,
-																				status: "in_progress",
-																			}));
-																		}
-																		onCarryToNextDay(day.date, item);
-																	}}
-																	className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-fill-hover hover:text-amber-300"
-																>
-																	<ArrowRight className="size-3" />
-																</button>
-															)}
+															<button
+																type="button"
+																title="明天继续（平移到下一天）"
+																onClick={() => {
+																	if (item.status === "todo") {
+																		updateDayItem(day, item.id, (it) => ({
+																			...it,
+																			status: "in_progress",
+																		}));
+																	}
+																	onCarryToNextDay(day.date, item);
+																}}
+																className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-fill-hover hover:text-amber-300"
+															>
+																<ArrowRight className="size-3" />
+															</button>
 															<button
 																type="button"
 																title="新建工作区去执行（自动绑定此目标）"
@@ -361,17 +402,39 @@ export function WeekBoardView({
 														<div className="mt-2 space-y-1 border-t border-border/40 pt-1.5 pl-1">
 															{linkedList.length > 0 && (
 																<div className="flex flex-wrap gap-1 pb-1">
-																	{linkedList.map((ws) => (
-																		<button
-																			key={ws.id}
-																			type="button"
-																			onClick={() => onOpenWorkspace(ws.id)}
-																			className="inline-flex max-w-full items-center gap-1 rounded border border-emerald-500/30 bg-emerald-500/10 px-1.5 py-0.25 text-[10px] text-emerald-300 hover:underline"
-																		>
-																			<Link2 className="size-2.5 shrink-0" />
-																			<span className="truncate">{ws.name}</span>
-																		</button>
-																	))}
+																	{linkedList.map((ws) => {
+																		const liveName = resolveWorkspaceName(
+																			ws.id,
+																			ws.name,
+																		);
+																		const act =
+																			workspaceActivityById.get(ws.id) ??
+																			"idle";
+																		const isRunning = act === "working";
+																		return (
+																			<button
+																				key={ws.id}
+																				type="button"
+																				onClick={() => onOpenWorkspace(ws.id)}
+																				className={cn(
+																					"inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.25 text-[10px] hover:underline",
+																					isRunning
+																						? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+																						: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
+																				)}
+																			>
+																				{isRunning ? (
+																					<span className="relative flex size-1.5 shrink-0">
+																						<span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+																						<span className="relative inline-flex size-1.5 rounded-full bg-emerald-400" />
+																					</span>
+																				) : (
+																					<Link2 className="size-2.5 shrink-0" />
+																				)}
+																				<span className="truncate">{liveName}</span>
+																			</button>
+																		);
+																	})}
 																</div>
 															)}
 															{(item.subtasks ?? []).map((sub) => (
