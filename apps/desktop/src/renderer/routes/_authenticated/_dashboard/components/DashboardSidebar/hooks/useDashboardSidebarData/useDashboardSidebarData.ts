@@ -37,6 +37,7 @@ import {
 } from "renderer/routes/_authenticated/utils/workspaceTagFolders";
 import { useWorkspaceTransactionsStore } from "renderer/stores/workspace-creates";
 import { useShallow } from "zustand/react/shallow";
+import { getProjectChildrenWorkspaces } from "../../utils/projectChildren";
 import type {
 	DashboardSidebarArchivedWorkspace,
 	DashboardSidebarGithubHold,
@@ -895,8 +896,50 @@ export function useDashboardSidebarData() {
 		[rawSidebarWorkspaces, hostProjectsByKey],
 	);
 
+	const hostInfoByProjectId = useMemo(() => {
+		const map = new Map<
+			string,
+			{
+				hostId: string;
+				hostName: string;
+				isLocal: boolean;
+				isCloud: boolean;
+				isOnline: boolean;
+			}
+		>();
+		for (const project of groups) {
+			if (project.kind === "cloud-repo") {
+				map.set(project.id, {
+					hostId: "__cloud__",
+					hostName: "Cloud",
+					isLocal: false,
+					isCloud: true,
+					isOnline: true,
+				});
+				continue;
+			}
+			const firstWs = getProjectChildrenWorkspaces(project.children)[0];
+			const hostProject = hostProjectsByKey.get(project.id);
+			const primaryHostId =
+				firstWs?.hostId ?? hostProject?.hostIds[0] ?? machineId ?? "__local__";
+			const knownHost = hostsByMachineId.get(primaryHostId);
+			const isLocal = Boolean(machineId && primaryHostId === machineId);
+			const rawName =
+				knownHost?.name ?? (isLocal ? "本机" : primaryHostId.slice(0, 8));
+			map.set(project.id, {
+				hostId: primaryHostId,
+				hostName: isLocal ? `Mac 本机 · ${rawName}` : rawName,
+				isLocal,
+				isCloud: false,
+				isOnline: isLocal ? true : Boolean(knownHost?.isOnline),
+			});
+		}
+		return map;
+	}, [groups, hostProjectsByKey, hostsByMachineId, machineId]);
+
 	return {
 		groups,
+		hostInfoByProjectId,
 		hiddenProjects: allHiddenProjects,
 		archivedWorkspaces,
 		pinnedWorkspaces,

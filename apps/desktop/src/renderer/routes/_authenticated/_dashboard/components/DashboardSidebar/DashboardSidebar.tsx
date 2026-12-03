@@ -12,7 +12,8 @@ import { cn } from "@superset/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { useFeatureFlagEnabled } from "posthog-js/react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { HiOutlineCog6Tooth } from "react-icons/hi2";
+import { HiChevronRight, HiOutlineCog6Tooth } from "react-icons/hi2";
+import { LuCloud, LuLaptop, LuServer } from "react-icons/lu";
 import {
 	SidebarCardSlot,
 	useHiringCard,
@@ -166,6 +167,7 @@ const DashboardSidebarContent = memo(function DashboardSidebarContent({
 		useFeatureFlagEnabled(FEATURE_FLAGS.CHANNELS) === true;
 	const {
 		groups,
+		hostInfoByProjectId,
 		hiddenProjects,
 		archivedWorkspaces,
 		pinnedWorkspaces,
@@ -209,6 +211,12 @@ const DashboardSidebarContent = memo(function DashboardSidebarContent({
 	const isChatSection = useIsChatSection();
 	const workspacesListCollapsed = useSidebarSectionsCollapseStore(
 		(s) => s.collapsed.workspaces,
+	);
+	const collapsedHosts = useSidebarSectionsCollapseStore(
+		(s) => s.collapsedHosts,
+	);
+	const toggleHostCollapsed = useSidebarSectionsCollapseStore(
+		(s) => s.toggleHost,
 	);
 	const {
 		preferences,
@@ -289,6 +297,52 @@ const DashboardSidebarContent = memo(function DashboardSidebarContent({
 		() => displayedGroups.map((project) => project.id),
 		[displayedGroups],
 	);
+	const hostProjectGroups = useMemo(() => {
+		const bucketMap = new Map<
+			string,
+			{
+				hostId: string;
+				hostName: string;
+				isLocal: boolean;
+				isCloud: boolean;
+				isOnline: boolean;
+				projects: DashboardSidebarProject[];
+				workspaceCount: number;
+			}
+		>();
+		for (const project of displayedGroups) {
+			const info = hostInfoByProjectId.get(project.id) ?? {
+				hostId: "__local__",
+				hostName: "Mac 本机",
+				isLocal: true,
+				isCloud: false,
+				isOnline: true,
+			};
+			let bucket = bucketMap.get(info.hostId);
+			if (!bucket) {
+				bucket = { ...info, projects: [], workspaceCount: 0 };
+				bucketMap.set(info.hostId, bucket);
+			}
+			bucket.projects.push(project);
+			bucket.workspaceCount += getProjectChildrenWorkspaces(
+				project.children,
+			).length;
+		}
+		// Order: remote hosts (e.g. Devbox) first, then local Mac, then cloud
+		return [...bucketMap.values()].sort((a, b) => {
+			const rank = (x: { isLocal: boolean; isCloud: boolean }) =>
+				x.isCloud ? 2 : x.isLocal ? 1 : 0;
+			return (
+				rank(a) - rank(b) ||
+				Number(b.isOnline) - Number(a.isOnline) ||
+				a.hostName.localeCompare(b.hostName)
+			);
+		});
+	}, [displayedGroups, hostInfoByProjectId]);
+	const shouldGroupByHost =
+		!isCollapsed &&
+		(hostProjectGroups.length > 1 ||
+			hostProjectGroups.some((group) => !group.isLocal));
 	const displayedHiddenProjects = useMemo(
 		() =>
 			filterDashboardSidebarHiddenProjects(hiddenProjects, projectFilterQuery),
@@ -484,17 +538,71 @@ const DashboardSidebarContent = memo(function DashboardSidebarContent({
 					items={displayedProjectIds}
 					strategy={verticalListSortingStrategy}
 				>
-					{displayedGroups.map((project) => (
-						<SortableProjectWrapper
-							key={project.id}
-							project={project}
-							isCollapsed={isCollapsed}
-							isDragDisabled={isProjectDragDisabled}
-							workspaceShortcutLabels={workspaceShortcutLabels}
-							onWorkspaceHover={refreshWorkspacePullRequest}
-							onToggleCollapse={toggleProjectCollapsed}
-						/>
-					))}
+					{shouldGroupByHost
+						? hostProjectGroups.map((hostGroup) => {
+								const isHostCollapsed =
+									!isFilterActive && Boolean(collapsedHosts[hostGroup.hostId]);
+								const HostIcon = hostGroup.isCloud
+									? LuCloud
+									: hostGroup.isLocal
+										? LuLaptop
+										: LuServer;
+								return (
+									<div key={hostGroup.hostId} className="mt-2 first:mt-0.5">
+										<button
+											type="button"
+											onClick={() => toggleHostCollapsed(hostGroup.hostId)}
+											className="group mx-2 mb-0.5 flex h-6 w-[calc(100%-1rem)] items-center gap-1.5 rounded-md px-2 text-left text-[11px] font-medium text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
+										>
+											<HiChevronRight
+												className={cn(
+													"size-3 shrink-0 text-muted-foreground/80 transition-transform duration-150",
+													!isHostCollapsed && "rotate-90",
+												)}
+											/>
+											<HostIcon className="size-3 shrink-0 text-muted-foreground" />
+											<span
+												className={cn(
+													"size-1.5 shrink-0 rounded-full",
+													hostGroup.isOnline
+														? "bg-emerald-500"
+														: "bg-muted-foreground/40",
+												)}
+											/>
+											<span className="truncate">{hostGroup.hostName}</span>
+											<span className="ml-auto shrink-0 rounded bg-muted/60 px-1.5 py-0.25 font-mono text-[10px] text-muted-foreground">
+												{hostGroup.workspaceCount}
+											</span>
+										</button>
+										{!isHostCollapsed && (
+											<div className="pl-1">
+												{hostGroup.projects.map((project) => (
+													<SortableProjectWrapper
+														key={project.id}
+														project={project}
+														isCollapsed={isCollapsed}
+														isDragDisabled={isProjectDragDisabled}
+														workspaceShortcutLabels={workspaceShortcutLabels}
+														onWorkspaceHover={refreshWorkspacePullRequest}
+														onToggleCollapse={toggleProjectCollapsed}
+													/>
+												))}
+											</div>
+										)}
+									</div>
+								);
+							})
+						: displayedGroups.map((project) => (
+								<SortableProjectWrapper
+									key={project.id}
+									project={project}
+									isCollapsed={isCollapsed}
+									isDragDisabled={isProjectDragDisabled}
+									workspaceShortcutLabels={workspaceShortcutLabels}
+									onWorkspaceHover={refreshWorkspacePullRequest}
+									onToggleCollapse={toggleProjectCollapsed}
+								/>
+							))}
 				</SortableContext>
 			)}
 			{!isCollapsed && !workspacesListCollapsed && (

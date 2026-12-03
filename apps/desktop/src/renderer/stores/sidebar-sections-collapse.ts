@@ -14,7 +14,9 @@ const SIDEBAR_SECTIONS_COLLAPSE_STORAGE_KEY = "sidebar-workspaces-collapse";
 
 interface SidebarSectionsCollapseState {
 	collapsed: Record<SidebarSectionKey, boolean>;
+	collapsedHosts: Record<string, boolean>;
 	toggle: (section: SidebarSectionKey) => void;
+	toggleHost: (hostId: string) => void;
 }
 
 export const useSidebarSectionsCollapseStore =
@@ -31,11 +33,19 @@ export const useSidebarSectionsCollapseStore =
 						sessions: false,
 						workspaces: false,
 					},
+					collapsedHosts: {},
 					toggle: (section) =>
 						set((state) => ({
 							collapsed: {
 								...state.collapsed,
 								[section]: !state.collapsed[section],
+							},
+						})),
+					toggleHost: (hostId) =>
+						set((state) => ({
+							collapsedHosts: {
+								...state.collapsedHosts,
+								[hostId]: !state.collapsedHosts[hostId],
 							},
 						})),
 				}),
@@ -57,6 +67,7 @@ export const useSidebarSectionsCollapseStore =
 									sessions: false,
 									workspaces: state.isCollapsed ?? false,
 								},
+								collapsedHosts: {},
 							};
 						}
 						const state = persisted as Partial<SidebarSectionsCollapseState>;
@@ -72,6 +83,7 @@ export const useSidebarSectionsCollapseStore =
 								workspaces: false,
 								...state.collapsed,
 							},
+							collapsedHosts: state.collapsedHosts ?? {},
 						} as SidebarSectionsCollapseState;
 					},
 				},
