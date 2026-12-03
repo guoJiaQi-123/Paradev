@@ -46,6 +46,7 @@ import {
 } from "renderer/routes/_authenticated/utils/workspaceTagFolders";
 import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
 import { useNotificationStore } from "renderer/stores/notifications";
+import { EditableSubtaskTitle } from "./EditableSubtaskTitle";
 import { MonthCalendarView } from "./MonthCalendarView";
 import {
 	type DailySummary,
@@ -170,6 +171,8 @@ export function DailyPlanPage() {
 		null,
 	);
 	const [subtaskDraft, setSubtaskDraft] = useState("");
+	// Goal whose subtask title is being renamed; its row must not be draggable meanwhile.
+	const [editingSubForId, setEditingSubForId] = useState<string | null>(null);
 	const [draggingItemId, setDraggingItemId] = useState<string | null>(null);
 	const [dragOverTarget, setDragOverTarget] = useState<
 		| { kind: "item"; itemId: string; position: "before" | "after" }
@@ -1196,7 +1199,9 @@ export function DailyPlanPage() {
 										return (
 											<div
 												key={item.id}
-												draggable={!isEditing && !isAddingSub}
+												draggable={
+													!isEditing && !isAddingSub && editingSubForId !== item.id
+												}
 												onDragStart={(e) => {
 													setDraggingItemId(item.id);
 													e.dataTransfer.effectAllowed = "move";
@@ -1441,16 +1446,32 @@ export function DailyPlanPage() {
 																				<Circle className="size-3.5" />
 																			)}
 																		</button>
-																		<span
+																		<EditableSubtaskTitle
+																			title={sub.title}
 																			className={cn(
-																				"min-w-0 flex-1 leading-snug",
+																				"leading-snug",
 																				sub.done
 																					? "text-muted-foreground line-through"
 																					: "text-foreground/90",
 																			)}
-																		>
-																			{sub.title}
-																		</span>
+																			onEditingChange={(on) =>
+																				setEditingSubForId(on ? item.id : null)
+																			}
+																			onSave={(title) =>
+																				onUpdateItems((prev) =>
+																					prev.map((x) =>
+																						x.id === item.id
+																							? {
+																									...x,
+																									subtasks: (x.subtasks ?? []).map((s) =>
+																										s.id === sub.id ? { ...s, title } : s,
+																									),
+																								}
+																							: x,
+																					),
+																				)
+																			}
+																		/>
 																		<button
 																			type="button"
 																			aria-label="删除子目标"

@@ -12,6 +12,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import { useState } from "react";
+import { EditableSubtaskTitle } from "./EditableSubtaskTitle";
 import {
 	type DailySummary,
 	type DayPlanRecord,
@@ -440,7 +441,7 @@ export function WeekBoardView({
 															{(item.subtasks ?? []).map((sub) => (
 																<div
 																	key={sub.id}
-																	className="flex items-center gap-1.5 text-[11px]"
+																	className="group/sub flex items-center gap-1.5 text-[11px]"
 																>
 																	<button
 																		type="button"
@@ -463,15 +464,21 @@ export function WeekBoardView({
 																			<Circle className="size-3" />
 																		)}
 																	</button>
-																	<span
+																	<EditableSubtaskTitle
+																		title={sub.title}
 																		className={cn(
-																			"min-w-0 flex-1 truncate",
-																			sub.done &&
-																				"text-muted-foreground line-through",
+																			"truncate",
+																			sub.done && "text-muted-foreground line-through",
 																		)}
-																	>
-																		{sub.title}
-																	</span>
+																		onSave={(title) =>
+																			updateDayItem(day, item.id, (it) => ({
+																				...it,
+																				subtasks: (it.subtasks ?? []).map((s) =>
+																					s.id === sub.id ? { ...s, title } : s,
+																				),
+																			}))
+																		}
+																	/>
 																	<button
 																		type="button"
 																		onClick={() =>
