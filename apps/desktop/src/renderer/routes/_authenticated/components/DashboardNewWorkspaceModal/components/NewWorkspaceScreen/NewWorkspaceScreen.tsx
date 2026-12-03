@@ -91,6 +91,7 @@ import {
 	MODEL_STORAGE_KEY,
 	type WorkspaceCreateAgent,
 } from "../DashboardNewWorkspaceForm/PromptGroup/types";
+import { NewWorkspaceSlogan } from "./components/NewWorkspaceSlogan/NewWorkspaceSlogan";
 import { SamplePrompts } from "./components/SamplePrompts";
 import { PROMPT_PLACEHOLDERS } from "./components/SamplePrompts/constants";
 import { SupersetIcon } from "./components/SupersetIcon";
@@ -1285,6 +1286,7 @@ export function NewWorkspaceScreen({
 					<h1 className="sr-only">
 						<Trans>What should we build next?</Trans>
 					</h1>
+					<NewWorkspaceSlogan isOpen={isOpen} className="mb-5" />
 					<div className="relative flex w-full max-w-[592px] flex-col gap-2.5">
 						{/* Out of flow, below the block: the composer is centred on
 						the screen and must not move when the suggestions go. */}
