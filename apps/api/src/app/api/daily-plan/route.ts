@@ -10,12 +10,19 @@ export const dynamic = "force-dynamic";
 export type PlanPriority = "P0" | "P1" | "P2";
 export type PlanItemStatus = "todo" | "in_progress" | "done" | "dropped";
 
+export interface PlanSubtask {
+	id: string;
+	title: string;
+	done: boolean;
+}
+
 export interface PlanItem {
 	id: string;
 	priority: PlanPriority;
 	title: string;
 	notes?: string;
 	status: PlanItemStatus;
+	subtasks?: PlanSubtask[];
 	workspaceId?: string | null;
 	workspaceName?: string | null;
 	projectName?: string | null;
@@ -54,6 +61,13 @@ export interface WeekPlanRecord {
 	updatedAt: string;
 }
 
+export interface MonthPlanRecord {
+	month: string; // YYYY-MM
+	items: PlanItem[];
+	reviewNote: string;
+	updatedAt: string;
+}
+
 function resolveEvolvingDir(): string {
 	if (process.env.PARADEV_EVOLVING_DIR) return process.env.PARADEV_EVOLVING_DIR;
 	if (existsSync("/data00/workspace/evolving")) {
@@ -72,6 +86,10 @@ function isValidDateKey(value: string): boolean {
 
 function isValidWeekKey(value: string): boolean {
 	return /^\d{4}-W\d{2}$/.test(value);
+}
+
+function isValidMonthKey(value: string): boolean {
+	return /^\d{4}-\d{2}$/.test(value);
 }
 
 function formatDateUTC(d: Date): string {
@@ -152,6 +170,25 @@ function emptyWeekRecord(weekKey: string): WeekPlanRecord {
 	};
 }
 
+function emptyMonthRecord(month: string): MonthPlanRecord {
+	return {
+		month,
+		items: [],
+		reviewNote: "",
+		updatedAt: new Date().toISOString(),
+	};
+}
+
+function getMonthDates(month: string): string[] {
+	const [y, m] = month.split("-").map(Number);
+	const totalDays = new Date(Date.UTC(y || 2026, m || 1, 0)).getUTCDate();
+	const dates: string[] = [];
+	for (let d = 1; d <= totalDays; d += 1) {
+		dates.push(`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+	}
+	return dates;
+}
+
 async function readJsonFile<T>(filePath: string): Promise<T | null> {
 	try {
 		const raw = await readFile(filePath, "utf-8");
@@ -221,6 +258,11 @@ function formatPlanTextForLark(items: PlanItem[]): string {
 		for (const it of group) {
 			const note = it.notes?.trim() ? `：${it.notes.trim()}` : "";
 			lines.push(`- ${it.title.trim()}${note}`);
+			for (const sub of it.subtasks ?? []) {
+				if (sub.title.trim()) {
+					lines.push(`  - ${sub.title.trim()}`);
+				}
+			}
 		}
 	}
 	return lines.join("\n").trim();
@@ -242,6 +284,11 @@ function formatReviewTextForLark(day: DayPlanRecord): string {
 		for (const it of group) {
 			const note = it.notes?.trim() ? `：${it.notes.trim()}` : "";
 			lines.push(`- ${icon(it.status)} ${it.title.trim()}${note}`);
+			for (const sub of it.subtasks ?? []) {
+				if (sub.title.trim()) {
+					lines.push(`  - ${sub.done ? "✅" : "⏳"} ${sub.title.trim()}`);
+				}
+			}
 		}
 	}
 	if (day.unplanned.length > 0) {
@@ -343,6 +390,49 @@ export async function GET(req: NextRequest) {
 	const { searchParams } = req.nextUrl;
 	const view = searchParams.get("view") || "day";
 
+	if (view === "month") {
+		const rawMonth =
+			searchParams.get("month") || todayBeijing().slice(0, 7);
+		if (!isValidMonthKey(rawMonth)) {
+			return NextResponse.json(
+				{ error: "Invalid month format (expected YYYY-MM)" },
+				{ status: 400 },
+			);
+		}
+		const monthPath = join(getPlanDataRoot(), "months", `${rawMonth}.json`);
+		const monthPlan =
+			(await readJsonFile<MonthPlanRecord>(monthPath)) ??
+			emptyMonthRecord(rawMonth);
+		const dates = getMonthDates(rawMonth);
+		const daysDir = join(getPlanDataRoot(), "days");
+		const days = await Promise.all(
+			dates.map(async (date) => {
+				const rec = await readJsonFile<DayPlanRecord>(
+					join(daysDir, `${date}.json`),
+				);
+				const items = (rec?.items ?? []).filter(
+					(it) => it.status !== "dropped",
+				);
+				return {
+					date,
+					total: items.length,
+					done: items.filter((it) => it.status === "done").length,
+					inProgress: items.filter((it) => it.status === "in_progress")
+						.length,
+					todo: items.filter((it) => it.status === "todo").length,
+					hasReview: Boolean(rec?.reviewNote?.trim()),
+					items,
+					unplannedCount: rec?.unplanned?.length ?? 0,
+				};
+			}),
+		);
+		return NextResponse.json({
+			monthPlan,
+			days,
+			today: todayBeijing(),
+		});
+	}
+
 	if (view === "week") {
 		const rawWeek =
 			searchParams.get("week") || getIsoWeekKey(todayBeijing());
@@ -361,10 +451,11 @@ export async function GET(req: NextRequest) {
 		const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 		const dailySummaries = await Promise.all(
 			dates.map(async (date, idx) => {
-				const rec = await readJsonFile<DayPlanRecord>(
-					join(daysDir, `${date}.json`),
-				);
-				const items = rec?.items ?? [];
+				const rec =
+					(await readJsonFile<DayPlanRecord>(
+						join(daysDir, `${date}.json`),
+					)) ?? emptyDayRecord(date);
+				const items = rec.items ?? [];
 				const active = items.filter((it) => it.status !== "dropped");
 				return {
 					date,
@@ -374,9 +465,10 @@ export async function GET(req: NextRequest) {
 					inProgress: active.filter((it) => it.status === "in_progress")
 						.length,
 					todo: active.filter((it) => it.status === "todo").length,
-					reviewNote: rec?.reviewNote ?? "",
+					reviewNote: rec.reviewNote ?? "",
 					items: active,
-					unplanned: rec?.unplanned ?? [],
+					unplanned: rec.unplanned ?? [],
+					record: rec,
 				};
 			}),
 		);
@@ -410,6 +502,7 @@ export async function PUT(req: NextRequest) {
 	const body = (await req.json().catch(() => null)) as
 		| { view: "day"; day: DayPlanRecord }
 		| { view: "week"; week: WeekPlanRecord }
+		| { view: "month"; month: MonthPlanRecord }
 		| null;
 
 	if (!body) {
@@ -417,6 +510,26 @@ export async function PUT(req: NextRequest) {
 	}
 
 	const nowIso = new Date().toISOString();
+
+	if (body.view === "month") {
+		if (!body.month || !isValidMonthKey(body.month.month)) {
+			return NextResponse.json(
+				{ error: "Invalid month record" },
+				{ status: 400 },
+			);
+		}
+		const saved: MonthPlanRecord = {
+			...body.month,
+			updatedAt: nowIso,
+		};
+		const monthPath = join(
+			getPlanDataRoot(),
+			"months",
+			`${saved.month}.json`,
+		);
+		await writeJsonAtomic(monthPath, saved);
+		return NextResponse.json({ ok: true, month: saved });
+	}
 
 	if (body.view === "week") {
 		if (!body.week || !isValidWeekKey(body.week.weekKey)) {

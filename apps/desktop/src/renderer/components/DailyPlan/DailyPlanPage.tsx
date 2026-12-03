@@ -11,6 +11,7 @@ import {
 	Clock,
 	ExternalLink,
 	Link2,
+	ListTree,
 	Loader2,
 	Play,
 	Plus,
@@ -24,152 +25,36 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { env } from "renderer/env.renderer";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
-
-type PlanPriority = "P0" | "P1" | "P2";
-type PlanItemStatus = "todo" | "in_progress" | "done" | "dropped";
-
-interface PlanItem {
-	id: string;
-	priority: PlanPriority;
-	title: string;
-	notes?: string;
-	status: PlanItemStatus;
-	workspaceId?: string | null;
-	workspaceName?: string | null;
-	projectName?: string | null;
-	source?: string;
-}
-
-interface UnplannedItem {
-	id: string;
-	title: string;
-	workspaceId?: string | null;
-	workspaceName?: string | null;
-	status: "done" | "in_progress";
-}
-
-interface DayPlanRecord {
-	date: string;
-	items: PlanItem[];
-	unplanned: UnplannedItem[];
-	tomorrow: string[];
-	reviewNote: string;
-	syncedPlanAt?: string | null;
-	syncedReviewAt?: string | null;
-	syncedDocUrl?: string | null;
-	updatedAt: string;
-}
-
-interface WeekPlanRecord {
-	weekKey: string;
-	startDate: string;
-	endDate: string;
-	items: PlanItem[];
-	reviewNote: string;
-	syncedPlanAt?: string | null;
-	syncedReviewAt?: string | null;
-	syncedDocUrl?: string | null;
-	updatedAt: string;
-}
-
-interface DailySummary {
-	date: string;
-	weekday: string;
-	total: number;
-	done: number;
-	inProgress: number;
-	todo: number;
-	reviewNote: string;
-	items: PlanItem[];
-	unplanned: UnplannedItem[];
-}
+import { MonthCalendarView } from "./MonthCalendarView";
+import {
+	type DailySummary,
+	type DayPlanRecord,
+	formatDayLabel,
+	formatMonthLabel,
+	getIsoWeekKey,
+	makeId,
+	type MonthDaySummary,
+	type MonthPlanRecord,
+	nextStatus,
+	PRIORITY_META,
+	type PlanItem,
+	type PlanItemStatus,
+	type PlanPriority,
+	type PlanViewMode,
+	shiftDate,
+	shiftMonthKey,
+	shiftWeekKey,
+	subtaskProgress,
+	todayBeijing,
+	type WeekPlanRecord,
+} from "./types";
+import { WeekBoardView } from "./WeekBoardView";
 
 interface SyncConflictState {
 	col: "plan" | "review";
 	view: "day" | "week";
 	current: string;
 	url?: string;
-}
-
-const WEEKDAYS_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
-
-const PRIORITY_META: Record<
-	PlanPriority,
-	{ label: string; badgeClass: string; dotClass: string }
-> = {
-	P0: {
-		label: "P0 · 核心必做",
-		badgeClass: "bg-red-500/15 text-red-400 border-red-500/30",
-		dotClass: "bg-red-500",
-	},
-	P1: {
-		label: "P1 · 重要推进",
-		badgeClass: "bg-amber-500/15 text-amber-400 border-amber-500/30",
-		dotClass: "bg-amber-500",
-	},
-	P2: {
-		label: "P2 · 顺手/探索",
-		badgeClass: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
-		dotClass: "bg-emerald-500",
-	},
-};
-
-function todayBeijing(): string {
-	const now = new Date(Date.now() + 8 * 3600 * 1000);
-	const y = now.getUTCFullYear();
-	const m = String(now.getUTCMonth() + 1).padStart(2, "0");
-	const d = String(now.getUTCDate()).padStart(2, "0");
-	return `${y}-${m}-${d}`;
-}
-
-function shiftDate(dateStr: string, deltaDays: number): string {
-	const [y, m, d] = dateStr.split("-").map(Number);
-	const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
-	dt.setUTCDate(dt.getUTCDate() + deltaDays);
-	return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
-}
-
-function formatDayLabel(dateStr: string): string {
-	const [y, m, d] = dateStr.split("-").map(Number);
-	const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
-	const wd = WEEKDAYS_ZH[dt.getUTCDay()] ?? "";
-	return `${dateStr} ${wd}`;
-}
-
-function getIsoWeekKey(dateStr: string): string {
-	const [y, m, d] = dateStr.split("-").map(Number);
-	const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
-	const dayNum = dt.getUTCDay() || 7;
-	dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
-	const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
-	const weekNo = Math.ceil(
-		((dt.getTime() - yearStart.getTime()) / 86_400_000 + 1) / 7,
-	);
-	return `${dt.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
-}
-
-function shiftWeekKey(weekKey: string, deltaWeeks: number): string {
-	const [yearStr, wStr] = weekKey.split("-W");
-	const year = Number(yearStr);
-	const week = Number(wStr);
-	const jan4 = new Date(Date.UTC(year, 0, 4));
-	const jan4Dow = jan4.getUTCDay() || 7;
-	const monday = new Date(jan4);
-	monday.setUTCDate(
-		jan4.getUTCDate() - (jan4Dow - 1) + (week - 1 + deltaWeeks) * 7,
-	);
-	const mondayStr = `${monday.getUTCFullYear()}-${String(monday.getUTCMonth() + 1).padStart(2, "0")}-${String(monday.getUTCDate()).padStart(2, "0")}`;
-	return getIsoWeekKey(mondayStr);
-}
-
-function makeId(prefix = "item"): string {
-	return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
-}
-
-function nextStatus(status: PlanItemStatus): PlanItemStatus {
-	if (status === "todo") return "in_progress";
-	if (status === "in_progress") return "done";
-	return "todo";
 }
 
 function apiUrl(path: string): string {
@@ -180,10 +65,13 @@ export function DailyPlanPage() {
 	const navigate = useNavigate();
 	const { workspaces: allWorkspaces } = useHostWorkspaces();
 
-	const [view, setView] = useState<"day" | "week">("day");
+	const [view, setView] = useState<PlanViewMode>("day");
 	const [date, setDate] = useState<string>(() => todayBeijing());
 	const [weekKey, setWeekKey] = useState<string>(() =>
 		getIsoWeekKey(todayBeijing()),
+	);
+	const [monthKey, setMonthKey] = useState<string>(() =>
+		todayBeijing().slice(0, 7),
 	);
 
 	const [dayPlan, setDayPlan] = useState<DayPlanRecord | null>(null);
@@ -195,6 +83,9 @@ export function DailyPlanPage() {
 	const [weekPlan, setWeekPlan] = useState<WeekPlanRecord | null>(null);
 	const [dailySummaries, setDailySummaries] = useState<DailySummary[]>([]);
 
+	const [monthPlan, setMonthPlan] = useState<MonthPlanRecord | null>(null);
+	const [monthDays, setMonthDays] = useState<MonthDaySummary[]>([]);
+
 	const [loading, setLoading] = useState(false);
 	const [saving, setSaving] = useState(false);
 	const [syncingCol, setSyncingCol] = useState<"plan" | "review" | null>(null);
@@ -203,7 +94,7 @@ export function DailyPlanPage() {
 	);
 	const [error, setError] = useState<string | null>(null);
 
-	// New item composer
+	// New item / subtask UI states
 	const [newPriority, setNewPriority] = useState<PlanPriority>("P0");
 	const [newTitle, setNewTitle] = useState("");
 	const [newTomorrow, setNewTomorrow] = useState("");
@@ -211,6 +102,10 @@ export function DailyPlanPage() {
 	const [editingItemId, setEditingItemId] = useState<string | null>(null);
 	const [editingTitle, setEditingTitle] = useState("");
 	const [editingNotes, setEditingNotes] = useState("");
+	const [addingSubtaskForId, setAddingSubtaskForId] = useState<string | null>(
+		null,
+	);
+	const [subtaskDraft, setSubtaskDraft] = useState("");
 
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -253,123 +148,142 @@ export function DailyPlanPage() {
 			setWeekPlan(data.week);
 			setDailySummaries(data.dailySummaries ?? []);
 		} catch (err) {
-			setError(err instanceof Error ? err.message : "加载周计划失败");
+			setError(err instanceof Error ? err.message : "加载周看板失败");
+		} finally {
+			setLoading(false);
+		}
+	}, []);
+
+	const fetchMonth = useCallback(async (targetMonth: string) => {
+		setLoading(true);
+		setError(null);
+		try {
+			const res = await fetch(
+				apiUrl(
+					`/api/daily-plan?view=month&month=${encodeURIComponent(targetMonth)}`,
+				),
+			);
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			const data = (await res.json()) as {
+				monthPlan: MonthPlanRecord;
+				days: MonthDaySummary[];
+			};
+			setMonthPlan(data.monthPlan);
+			setMonthDays(data.days ?? []);
+		} catch (err) {
+			setError(err instanceof Error ? err.message : "加载月视图失败");
 		} finally {
 			setLoading(false);
 		}
 	}, []);
 
 	useEffect(() => {
-		if (view === "day") {
-			void fetchDay(date);
-		} else {
-			void fetchWeek(weekKey);
-		}
-	}, [view, date, weekKey, fetchDay, fetchWeek]);
+		if (view === "day") void fetchDay(date);
+		else if (view === "week") void fetchWeek(weekKey);
+		else void fetchMonth(monthKey);
+	}, [view, date, weekKey, monthKey, fetchDay, fetchWeek, fetchMonth]);
 
-	const persistDay = useCallback((next: DayPlanRecord, immediate = false) => {
-		setDayPlan(next);
-		if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-		const run = async () => {
-			setSaving(true);
-			try {
-				const res = await fetch(apiUrl("/api/daily-plan"), {
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ view: "day", day: next }),
-				});
-				if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			} catch (err) {
-				toast.error(
-					err instanceof Error ? `保存失败：${err.message}` : "保存失败",
-				);
-			} finally {
-				setSaving(false);
-			}
-		};
-		if (immediate) {
-			void run();
-		} else {
-			saveTimerRef.current = setTimeout(() => void run(), 450);
-		}
-	}, []);
-
-	const persistWeek = useCallback((next: WeekPlanRecord, immediate = false) => {
-		setWeekPlan(next);
-		if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-		const run = async () => {
-			setSaving(true);
-			try {
-				const res = await fetch(apiUrl("/api/daily-plan"), {
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ view: "week", week: next }),
-				});
-				if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			} catch (err) {
-				toast.error(
-					err instanceof Error ? `保存失败：${err.message}` : "保存失败",
-				);
-			} finally {
-				setSaving(false);
-			}
-		};
-		if (immediate) {
-			void run();
-		} else {
-			saveTimerRef.current = setTimeout(() => void run(), 450);
-		}
-	}, []);
-
-	const activeItems =
-		view === "day" ? (dayPlan?.items ?? []) : (weekPlan?.items ?? []);
-
-	const updateItems = useCallback(
-		(updater: (prev: PlanItem[]) => PlanItem[]) => {
-			if (view === "day" && dayPlan) {
-				persistDay({ ...dayPlan, items: updater(dayPlan.items) }, true);
-			} else if (view === "week" && weekPlan) {
-				persistWeek({ ...weekPlan, items: updater(weekPlan.items) }, true);
-			}
+	const putPlan = useCallback(
+		(payload: Record<string, unknown>, immediate = false) => {
+			if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+			const run = async () => {
+				setSaving(true);
+				try {
+					const res = await fetch(apiUrl("/api/daily-plan"), {
+						method: "PUT",
+						headers: { "Content-Type": "application/json" },
+						body: JSON.stringify(payload),
+					});
+					if (!res.ok) throw new Error(`HTTP ${res.status}`);
+				} catch (err) {
+					toast.error(
+						err instanceof Error ? `保存失败：${err.message}` : "保存失败",
+					);
+				} finally {
+					setSaving(false);
+				}
+			};
+			if (immediate) void run();
+			else saveTimerRef.current = setTimeout(() => void run(), 450);
 		},
-		[view, dayPlan, weekPlan, persistDay, persistWeek],
+		[],
 	);
 
-	const handleAddItem = () => {
-		const title = newTitle.trim();
-		if (!title) return;
-		const item: PlanItem = {
-			id: makeId("goal"),
-			priority: newPriority,
-			title,
-			status: "todo",
-			source: "手动",
-		};
-		updateItems((prev) => [...prev, item]);
-		setNewTitle("");
-	};
+	const persistDay = useCallback(
+		(next: DayPlanRecord, immediate = false) => {
+			setDayPlan(next);
+			putPlan({ view: "day", day: next }, immediate);
+		},
+		[putPlan],
+	);
 
-	const handleLaunchWorkspaceForItem = (item: PlanItem) => {
-		if (item.workspaceId) {
-			void navigate({
-				to: "/workspace/$workspaceId",
-				params: { workspaceId: item.workspaceId },
+	const persistWeek = useCallback(
+		(next: WeekPlanRecord, immediate = false) => {
+			setWeekPlan(next);
+			putPlan({ view: "week", week: next }, immediate);
+		},
+		[putPlan],
+	);
+
+	const persistMonth = useCallback(
+		(next: MonthPlanRecord, immediate = false) => {
+			setMonthPlan(next);
+			putPlan({ view: "month", month: next }, immediate);
+		},
+		[putPlan],
+	);
+
+	const persistDayFromWeekBoard = useCallback(
+		(nextDay: DayPlanRecord) => {
+			setDailySummaries((prev) =>
+				prev.map((d) => {
+					if (d.date !== nextDay.date) return d;
+					const active = nextDay.items.filter((it) => it.status !== "dropped");
+					return {
+						...d,
+						total: active.length,
+						done: active.filter((it) => it.status === "done").length,
+						inProgress: active.filter((it) => it.status === "in_progress")
+							.length,
+						todo: active.filter((it) => it.status === "todo").length,
+						items: active,
+						record: nextDay,
+					};
+				}),
+			);
+			putPlan({ view: "day", day: nextDay }, true);
+		},
+		[putPlan],
+	);
+
+	const handleLaunchWorkspaceForItem = useCallback(
+		(item: PlanItem) => {
+			if (item.workspaceId) {
+				void navigate({
+					to: "/workspace/$workspaceId",
+					params: { workspaceId: item.workspaceId },
+				});
+				return;
+			}
+			const pendingSubs = (item.subtasks ?? []).filter((s) => !s.done);
+			const prompt = [
+				`[${item.priority}] ${item.title}`,
+				item.notes?.trim() ? `背景与要求：${item.notes.trim()}` : "",
+				pendingSubs.length > 0
+					? `子目标清单：\n${pendingSubs.map((s) => `- ${s.title}`).join("\n")}`
+					: "",
+			]
+				.filter(Boolean)
+				.join("\n\n");
+			const draftStore = useNewWorkspaceDraftStore.getState();
+			draftStore.updateDraft({
+				promptDraft: [{ type: "text", text: prompt }],
+				workspaceName: item.title.slice(0, 40),
 			});
-			return;
-		}
-		const prompt = [
-			`[${item.priority}] ${item.title}`,
-			item.notes?.trim() ? `背景与要求：${item.notes.trim()}` : "",
-		]
-			.filter(Boolean)
-			.join("\n\n");
-		const draftStore = useNewWorkspaceDraftStore.getState();
-		draftStore.updateDraft({
-			promptDraft: [{ type: "text", text: prompt }],
-			workspaceName: item.title.slice(0, 40),
-		});
-		void navigate({ to: "/new-workspace" });
-	};
+			void navigate({ to: "/new-workspace" });
+		},
+		[navigate],
+	);
 
 	const handleCarryOver = () => {
 		if (!dayPlan || carryOver.items.length === 0) return;
@@ -408,6 +322,11 @@ export function DailyPlanPage() {
 			for (const it of group) {
 				const note = it.notes?.trim() ? `：${it.notes.trim()}` : "";
 				lines.push(`- ${icon(it.status)} ${it.title.trim()}${note}`);
+				for (const sub of it.subtasks ?? []) {
+					if (sub.title.trim()) {
+						lines.push(`  - ${sub.done ? "✅" : "⏳"} ${sub.title.trim()}`);
+					}
+				}
 			}
 		}
 		if (dayPlan.unplanned.length > 0) {
@@ -447,6 +366,11 @@ export function DailyPlanPage() {
 				lines.push(
 					`- ${icon(it.status)} [${it.priority}] ${it.title.trim()}${note}`,
 				);
+				for (const sub of it.subtasks ?? []) {
+					if (sub.title.trim()) {
+						lines.push(`  - ${sub.done ? "✅" : "⏳"} ${sub.title.trim()}`);
+					}
+				}
 			}
 		}
 
@@ -457,9 +381,7 @@ export function DailyPlanPage() {
 		);
 		if (doneDaily.length > 0) {
 			lines.push("每日已完成汇总");
-			for (const entry of doneDaily) {
-				lines.push(`- ✅ ${entry}`);
-			}
+			for (const entry of doneDaily) lines.push(`- ✅ ${entry}`);
 		}
 
 		const pendingDaily = dailySummaries.flatMap((d) =>
@@ -469,9 +391,7 @@ export function DailyPlanPage() {
 		);
 		if (pendingDaily.length > 0) {
 			lines.push("进行中 / 待延续");
-			for (const entry of pendingDaily) {
-				lines.push(`- ⏳ ${entry}`);
-			}
+			for (const entry of pendingDaily) lines.push(`- ⏳ ${entry}`);
 		}
 
 		persistWeek({ ...weekPlan, reviewNote: lines.join("\n") }, true);
@@ -482,6 +402,7 @@ export function DailyPlanPage() {
 		col: "plan" | "review",
 		mode: "append" | "replace" | null = null,
 	) => {
+		if (view === "month") return;
 		setSyncingCol(col);
 		setSyncConflict(null);
 		try {
@@ -533,7 +454,6 @@ export function DailyPlanPage() {
 		}
 	};
 
-	// Discover workspaces active on the selected day (Beijing date) not yet linked
 	const linkedWorkspaceIds = useMemo(() => {
 		const set = new Set<string>();
 		for (const it of dayPlan?.items ?? []) {
@@ -585,15 +505,573 @@ export function DailyPlanPage() {
 		).length;
 	}, [dayPlan, carryOver]);
 
+	const currentItemsForStats =
+		view === "day"
+			? (dayPlan?.items ?? [])
+			: view === "week"
+				? (weekPlan?.items ?? [])
+				: (monthPlan?.items ?? []);
+
 	const stats = useMemo(() => {
-		const list = activeItems.filter((it) => it.status !== "dropped");
+		const list = currentItemsForStats.filter((it) => it.status !== "dropped");
 		const done = list.filter((it) => it.status === "done").length;
 		const inProgress = list.filter((it) => it.status === "in_progress").length;
 		return { total: list.length, done, inProgress };
-	}, [activeItems]);
+	}, [currentItemsForStats]);
 
 	const currentDocUrl =
-		view === "day" ? dayPlan?.syncedDocUrl : weekPlan?.syncedDocUrl;
+		view === "day"
+			? dayPlan?.syncedDocUrl
+			: view === "week"
+				? weekPlan?.syncedDocUrl
+				: null;
+
+	// Reusable goal list with priority groups, inline edit, workspace binding, and subtasks
+	const renderGoalList = (
+		items: PlanItem[],
+		onUpdateItems: (updater: (prev: PlanItem[]) => PlanItem[]) => void,
+		compact = false,
+	) => {
+		const addNew = () => {
+			const title = newTitle.trim();
+			if (!title) return;
+			onUpdateItems((prev) => [
+				...prev,
+				{
+					id: makeId("goal"),
+					priority: newPriority,
+					title,
+					status: "todo",
+					source: "手动",
+				},
+			]);
+			setNewTitle("");
+		};
+
+		return (
+			<div className={cn("flex flex-col", compact ? "gap-2.5" : "gap-4")}>
+				{/* Quick add composer */}
+				<div className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/20 p-1.5">
+					<div className="inline-flex shrink-0 items-center rounded-md border border-border/50 bg-background p-0.5 text-xs">
+						{(["P0", "P1", "P2"] as const).map((p) => (
+							<button
+								key={p}
+								type="button"
+								onClick={() => setNewPriority(p)}
+								className={cn(
+									"rounded px-2 py-0.5 font-mono text-[11px] font-medium transition-colors",
+									newPriority === p
+										? PRIORITY_META[p].badgeClass
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								{p}
+							</button>
+						))}
+					</div>
+					<input
+						type="text"
+						value={newTitle}
+						onChange={(e) => setNewTitle(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+								e.preventDefault();
+								addNew();
+							}
+						}}
+						placeholder={
+							view === "day"
+								? "写一条今天的目标，回车添加..."
+								: view === "week"
+									? "写一条本周关键目标，回车添加..."
+									: "写一条本月关键目标，回车添加..."
+						}
+						className="min-w-0 flex-1 bg-transparent px-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
+					/>
+					<button
+						type="button"
+						onClick={addNew}
+						disabled={!newTitle.trim()}
+						className="inline-flex shrink-0 items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-40"
+					>
+						<Plus className="size-3.5" />
+						<span>添加</span>
+					</button>
+				</div>
+
+				{/* Priority groups */}
+				{(["P0", "P1", "P2"] as const).map((prio) => {
+					const group = items.filter(
+						(it) => it.priority === prio && it.status !== "dropped",
+					);
+					if (compact && group.length === 0) return null;
+					const meta = PRIORITY_META[prio];
+					return (
+						<section key={prio} className="space-y-1.5">
+							<div className="flex items-center gap-2">
+								<span
+									className={cn(
+										"inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium",
+										meta.badgeClass,
+									)}
+								>
+									<span className={cn("size-1.5 rounded-full", meta.dotClass)} />
+									{meta.label}
+								</span>
+								<span className="font-mono text-[11px] text-muted-foreground">
+									{group.length}
+								</span>
+							</div>
+
+							{group.length === 0 ? (
+								<div className="rounded-md border border-dashed border-border/50 px-3 py-2 text-xs text-muted-foreground/50">
+									暂无 {prio} 目标
+								</div>
+							) : (
+								<div className="space-y-1.5">
+									{group.map((item) => {
+										const isEditing = editingItemId === item.id;
+										const isLinking = linkingItemId === item.id;
+										const isAddingSub = addingSubtaskForId === item.id;
+										const subs = item.subtasks ?? [];
+										const subProg = subtaskProgress(item);
+
+										return (
+											<div
+												key={item.id}
+												className="group rounded-lg border border-border/60 bg-muted/15 px-3 py-2 transition-colors hover:border-border"
+											>
+												<div className="flex items-start gap-2.5">
+													<button
+														type="button"
+														title="点击切换状态（待办 → 进行中 → 已完成）"
+														onClick={() =>
+															onUpdateItems((prev) =>
+																prev.map((x) =>
+																	x.id === item.id
+																		? { ...x, status: nextStatus(x.status) }
+																		: x,
+																),
+															)
+														}
+														className="mt-0.5 shrink-0 text-muted-foreground transition-colors hover:text-foreground"
+													>
+														{item.status === "done" ? (
+															<CheckCircle2 className="size-4 text-emerald-500" />
+														) : item.status === "in_progress" ? (
+															<Clock className="size-4 text-amber-400" />
+														) : (
+															<Circle className="size-4" />
+														)}
+													</button>
+
+													<div className="min-w-0 flex-1">
+														{isEditing ? (
+															<div className="space-y-1.5">
+																<input
+																	type="text"
+																	value={editingTitle}
+																	onChange={(e) =>
+																		setEditingTitle(e.target.value)
+																	}
+																	onKeyDown={(e) => {
+																		if (e.key === "Enter") {
+																			onUpdateItems((prev) =>
+																				prev.map((x) =>
+																					x.id === item.id
+																						? {
+																								...x,
+																								title:
+																									editingTitle.trim() ||
+																									x.title,
+																								notes: editingNotes.trim(),
+																							}
+																						: x,
+																				),
+																			);
+																			setEditingItemId(null);
+																		} else if (e.key === "Escape") {
+																			setEditingItemId(null);
+																		}
+																	}}
+																	className="w-full rounded border border-border bg-background px-2 py-1 text-sm text-foreground outline-none"
+																/>
+																<input
+																	type="text"
+																	value={editingNotes}
+																	onChange={(e) =>
+																		setEditingNotes(e.target.value)
+																	}
+																	placeholder="补充备注（可选）..."
+																	className="w-full rounded border border-border/60 bg-background px-2 py-1 text-xs text-muted-foreground outline-none"
+																/>
+																<div className="flex items-center gap-1.5">
+																	<button
+																		type="button"
+																		onClick={() => {
+																			onUpdateItems((prev) =>
+																				prev.map((x) =>
+																					x.id === item.id
+																						? {
+																								...x,
+																								title:
+																									editingTitle.trim() ||
+																									x.title,
+																								notes: editingNotes.trim(),
+																							}
+																						: x,
+																				),
+																			);
+																			setEditingItemId(null);
+																		}}
+																		className="rounded bg-foreground px-2 py-0.5 text-[11px] text-background"
+																	>
+																		保存
+																	</button>
+																	<button
+																		type="button"
+																		onClick={() => setEditingItemId(null)}
+																		className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+																	>
+																		取消
+																	</button>
+																</div>
+															</div>
+														) : (
+															<div
+																onDoubleClick={() => {
+																	setEditingItemId(item.id);
+																	setEditingTitle(item.title);
+																	setEditingNotes(item.notes ?? "");
+																}}
+																className="cursor-text"
+															>
+																<div className="flex items-center gap-2">
+																	<span
+																		className={cn(
+																			"text-sm leading-snug",
+																			item.status === "done"
+																				? "text-muted-foreground line-through"
+																				: "text-foreground",
+																		)}
+																	>
+																		{item.title}
+																	</span>
+																	{subProg.total > 0 && (
+																		<span className="shrink-0 rounded bg-muted/70 px-1.5 py-0.25 font-mono text-[10px] text-muted-foreground">
+																			{subProg.done}/{subProg.total}
+																		</span>
+																	)}
+																</div>
+																{item.notes && (
+																	<div className="mt-0.5 text-xs text-muted-foreground">
+																		{item.notes}
+																	</div>
+																)}
+															</div>
+														)}
+
+														{/* Subtasks list */}
+														{(subs.length > 0 || isAddingSub) && (
+															<div className="mt-2 space-y-1 border-l border-border/60 pl-2.5">
+																{subs.map((sub) => (
+																	<div
+																		key={sub.id}
+																		className="group/sub flex items-center gap-1.5 text-xs"
+																	>
+																		<button
+																			type="button"
+																			onClick={() =>
+																				onUpdateItems((prev) =>
+																					prev.map((x) =>
+																						x.id === item.id
+																							? {
+																									...x,
+																									subtasks: (
+																										x.subtasks ?? []
+																									).map((s) =>
+																										s.id === sub.id
+																											? { ...s, done: !s.done }
+																											: s,
+																									),
+																								}
+																							: x,
+																					),
+																				)
+																			}
+																			className="shrink-0 text-muted-foreground hover:text-foreground"
+																		>
+																			{sub.done ? (
+																				<CheckCircle2 className="size-3.5 text-emerald-500" />
+																			) : (
+																				<Circle className="size-3.5" />
+																			)}
+																		</button>
+																		<span
+																			className={cn(
+																				"min-w-0 flex-1 leading-snug",
+																				sub.done
+																					? "text-muted-foreground line-through"
+																					: "text-foreground/90",
+																			)}
+																		>
+																			{sub.title}
+																		</span>
+																		<button
+																			type="button"
+																			aria-label="删除子目标"
+																			onClick={() =>
+																				onUpdateItems((prev) =>
+																					prev.map((x) =>
+																						x.id === item.id
+																							? {
+																									...x,
+																									subtasks: (
+																										x.subtasks ?? []
+																									).filter(
+																										(s) => s.id !== sub.id,
+																									),
+																								}
+																							: x,
+																					),
+																				)
+																			}
+																			className="opacity-0 text-muted-foreground transition-opacity hover:text-destructive group-hover/sub:opacity-100"
+																		>
+																			<Trash2 className="size-3" />
+																		</button>
+																	</div>
+																))}
+
+																{isAddingSub && (
+																	<div className="flex items-center gap-1.5 pt-0.5">
+																		<input
+																			type="text"
+																			autoFocus
+																			value={subtaskDraft}
+																			onChange={(e) =>
+																				setSubtaskDraft(e.target.value)
+																			}
+																			onKeyDown={(e) => {
+																				if (
+																					e.key === "Enter" &&
+																					!e.nativeEvent.isComposing
+																				) {
+																					e.preventDefault();
+																					const t = subtaskDraft.trim();
+																					if (!t) return;
+																					onUpdateItems((prev) =>
+																						prev.map((x) =>
+																							x.id === item.id
+																								? {
+																										...x,
+																										subtasks: [
+																											...(x.subtasks ?? []),
+																											{
+																												id: makeId("sub"),
+																												title: t,
+																												done: false,
+																											},
+																										],
+																									}
+																								: x,
+																						),
+																					);
+																					setSubtaskDraft("");
+																				} else if (e.key === "Escape") {
+																					setAddingSubtaskForId(null);
+																					setSubtaskDraft("");
+																				}
+																			}}
+																			placeholder="输入子目标，回车连续添加，Esc 结束..."
+																			className="min-w-0 flex-1 rounded border border-border/60 bg-background px-2 py-0.5 text-xs text-foreground outline-none focus:border-ring"
+																		/>
+																		<button
+																			type="button"
+																			onClick={() => {
+																				setAddingSubtaskForId(null);
+																				setSubtaskDraft("");
+																			}}
+																			className="text-[11px] text-muted-foreground hover:text-foreground"
+																		>
+																			完成
+																		</button>
+																	</div>
+																)}
+															</div>
+														)}
+
+														{/* Action bar */}
+														<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+															{item.workspaceId ? (
+																<span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300">
+																	<button
+																		type="button"
+																		onClick={() =>
+																			handleLaunchWorkspaceForItem(item)
+																		}
+																		className="inline-flex items-center gap-1 hover:underline"
+																	>
+																		<Link2 className="size-3" />
+																		<span className="max-w-[200px] truncate">
+																			{item.workspaceName || "已关联工作区"}
+																		</span>
+																	</button>
+																	<button
+																		type="button"
+																		title="解除关联"
+																		onClick={() =>
+																			onUpdateItems((prev) =>
+																				prev.map((x) =>
+																					x.id === item.id
+																						? {
+																								...x,
+																								workspaceId: null,
+																								workspaceName: null,
+																							}
+																						: x,
+																				),
+																			)
+																		}
+																		className="ml-0.5 opacity-70 hover:opacity-100"
+																	>
+																		<Unlink className="size-2.5" />
+																	</button>
+																</span>
+															) : (
+																<>
+																	<button
+																		type="button"
+																		onClick={() =>
+																			handleLaunchWorkspaceForItem(item)
+																		}
+																		className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/70 px-2 py-0.5 text-[11px] text-foreground/85 transition-colors hover:bg-fill-hover"
+																	>
+																		<Play className="size-2.5 fill-current" />
+																		<span>去执行</span>
+																	</button>
+																	<button
+																		type="button"
+																		onClick={() =>
+																			setLinkingItemId(
+																				isLinking ? null : item.id,
+																			)
+																		}
+																		className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
+																	>
+																		<Link2 className="size-3" />
+																		<span>关联工作区</span>
+																	</button>
+																</>
+															)}
+															<button
+																type="button"
+																onClick={() => {
+																	setAddingSubtaskForId(
+																		isAddingSub ? null : item.id,
+																	);
+																	setSubtaskDraft("");
+																}}
+																className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
+															>
+																<ListTree className="size-3" />
+																<span>+ 子目标</span>
+															</button>
+															{item.source && item.source !== "手动" && (
+																<span className="text-[10px] text-muted-foreground/70">
+																	· {item.source}
+																</span>
+															)}
+														</div>
+
+														{isLinking && (
+															<div className="mt-2 max-h-40 overflow-y-auto rounded-md border border-border bg-popover p-1">
+																{recentWorkspacesForLink.length === 0 ? (
+																	<div className="px-2 py-1 text-xs text-muted-foreground">
+																		暂无可关联工作区
+																	</div>
+																) : (
+																	recentWorkspacesForLink.map((ws) => (
+																		<button
+																			key={ws.id}
+																			type="button"
+																			onClick={() => {
+																				onUpdateItems((prev) =>
+																					prev.map((x) =>
+																						x.id === item.id
+																							? {
+																									...x,
+																									workspaceId: ws.id,
+																									workspaceName:
+																										ws.name || ws.branch,
+																									status:
+																										x.status === "todo"
+																											? "in_progress"
+																											: x.status,
+																								}
+																							: x,
+																					),
+																				);
+																				setLinkingItemId(null);
+																			}}
+																			className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs text-foreground/90 hover:bg-fill-hover"
+																		>
+																			<span className="truncate">
+																				{ws.name || ws.branch}
+																			</span>
+																		</button>
+																	))
+																)}
+															</div>
+														)}
+													</div>
+
+													{/* Hover actions */}
+													<div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+														<select
+															aria-label="修改优先级"
+															value={item.priority}
+															onChange={(e) => {
+																const nextP = e.target.value as PlanPriority;
+																onUpdateItems((prev) =>
+																	prev.map((x) =>
+																		x.id === item.id
+																			? { ...x, priority: nextP }
+																			: x,
+																	),
+																);
+															}}
+															className="rounded border border-border/60 bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
+														>
+															<option value="P0">P0</option>
+															<option value="P1">P1</option>
+															<option value="P2">P2</option>
+														</select>
+														<button
+															type="button"
+															aria-label="删除"
+															onClick={() =>
+																onUpdateItems((prev) =>
+																	prev.filter((x) => x.id !== item.id),
+																)
+															}
+															className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-fill-hover hover:text-destructive"
+														>
+															<Trash2 className="size-3.5" />
+														</button>
+													</div>
+												</div>
+											</div>
+										);
+									})}
+								</div>
+							)}
+						</section>
+					);
+				})}
+			</div>
+		);
+	};
 
 	return (
 		<div className="flex h-full min-h-0 w-full flex-col overflow-hidden bg-background">
@@ -601,41 +1079,39 @@ export function DailyPlanPage() {
 			<header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border/60 px-5 py-3">
 				<div className="flex items-center gap-3">
 					<div className="inline-flex items-center rounded-md border border-border/60 bg-muted/40 p-0.5 text-xs">
-						<button
-							type="button"
-							onClick={() => setView("day")}
-							className={cn(
-								"rounded px-2.5 py-1 font-medium transition-colors",
-								view === "day"
-									? "bg-background text-foreground shadow-xs"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							日计划
-						</button>
-						<button
-							type="button"
-							onClick={() => setView("week")}
-							className={cn(
-								"rounded px-2.5 py-1 font-medium transition-colors",
-								view === "week"
-									? "bg-background text-foreground shadow-xs"
-									: "text-muted-foreground hover:text-foreground",
-							)}
-						>
-							周计划
-						</button>
+						{(
+							[
+								{ id: "day", label: "日计划" },
+								{ id: "week", label: "周看板" },
+								{ id: "month", label: "月视图" },
+							] as const
+						).map((tab) => (
+							<button
+								key={tab.id}
+								type="button"
+								onClick={() => setView(tab.id)}
+								className={cn(
+									"rounded px-2.5 py-1 font-medium transition-colors",
+									view === tab.id
+										? "bg-background text-foreground shadow-xs"
+										: "text-muted-foreground hover:text-foreground",
+								)}
+							>
+								{tab.label}
+							</button>
+						))}
 					</div>
 
 					<div className="flex items-center gap-1">
 						<button
 							type="button"
-							aria-label="上一天/周"
-							onClick={() =>
-								view === "day"
-									? setDate((d) => shiftDate(d, -1))
-									: setWeekKey((w) => shiftWeekKey(w, -1))
-							}
+							aria-label="上一个周期"
+							onClick={() => {
+								if (view === "day") setDate((d) => shiftDate(d, -1));
+								else if (view === "week")
+									setWeekKey((w) => shiftWeekKey(w, -1));
+								else setMonthKey((m) => shiftMonthKey(m, -1));
+							}}
 							className="flex size-7 items-center justify-center rounded-md border border-border/50 text-muted-foreground hover:bg-fill-hover hover:text-foreground"
 						>
 							<ChevronLeft className="size-4" />
@@ -644,18 +1120,20 @@ export function DailyPlanPage() {
 							<Calendar className="size-3.5 text-muted-foreground" />
 							{view === "day"
 								? formatDayLabel(date)
-								: weekPlan
-									? `${weekKey} · ${weekPlan.startDate.slice(5)}~${weekPlan.endDate.slice(5)}`
-									: weekKey}
+								: view === "week"
+									? weekPlan
+										? `${weekKey} · ${weekPlan.startDate.slice(5)}~${weekPlan.endDate.slice(5)}`
+										: weekKey
+									: formatMonthLabel(monthKey)}
 						</div>
 						<button
 							type="button"
-							aria-label="下一天/周"
-							onClick={() =>
-								view === "day"
-									? setDate((d) => shiftDate(d, 1))
-									: setWeekKey((w) => shiftWeekKey(w, 1))
-							}
+							aria-label="下一个周期"
+							onClick={() => {
+								if (view === "day") setDate((d) => shiftDate(d, 1));
+								else if (view === "week") setWeekKey((w) => shiftWeekKey(w, 1));
+								else setMonthKey((m) => shiftMonthKey(m, 1));
+							}}
 							className="flex size-7 items-center justify-center rounded-md border border-border/50 text-muted-foreground hover:bg-fill-hover hover:text-foreground"
 						>
 							<ChevronRight className="size-4" />
@@ -665,11 +1143,12 @@ export function DailyPlanPage() {
 							onClick={() => {
 								const t = todayBeijing();
 								if (view === "day") setDate(t);
-								else setWeekKey(getIsoWeekKey(t));
+								else if (view === "week") setWeekKey(getIsoWeekKey(t));
+								else setMonthKey(t.slice(0, 7));
 							}}
 							className="ml-1 rounded-md border border-border/50 px-2 py-1 text-xs text-muted-foreground hover:bg-fill-hover hover:text-foreground"
 						>
-							{view === "day" ? "今天" : "本周"}
+							{view === "day" ? "今天" : view === "week" ? "本周" : "本月"}
 						</button>
 					</div>
 
@@ -681,32 +1160,36 @@ export function DailyPlanPage() {
 				</div>
 
 				<div className="flex items-center gap-2">
-					<button
-						type="button"
-						disabled={syncingCol !== null}
-						onClick={() => void handleSyncLark("plan")}
-						className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-fill-hover disabled:opacity-50"
-					>
-						{syncingCol === "plan" ? (
-							<Loader2 className="size-3.5 animate-spin" />
-						) : (
-							<UploadCloud className="size-3.5" />
-						)}
-						<span>同步计划到飞书</span>
-					</button>
-					<button
-						type="button"
-						disabled={syncingCol !== null}
-						onClick={() => void handleSyncLark("review")}
-						className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-fill-hover disabled:opacity-50"
-					>
-						{syncingCol === "review" ? (
-							<Loader2 className="size-3.5 animate-spin" />
-						) : (
-							<UploadCloud className="size-3.5" />
-						)}
-						<span>同步复盘到飞书</span>
-					</button>
+					{view !== "month" && (
+						<>
+							<button
+								type="button"
+								disabled={syncingCol !== null}
+								onClick={() => void handleSyncLark("plan")}
+								className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-fill-hover disabled:opacity-50"
+							>
+								{syncingCol === "plan" ? (
+									<Loader2 className="size-3.5 animate-spin" />
+								) : (
+									<UploadCloud className="size-3.5" />
+								)}
+								<span>同步计划到飞书</span>
+							</button>
+							<button
+								type="button"
+								disabled={syncingCol !== null}
+								onClick={() => void handleSyncLark("review")}
+								className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-fill-hover disabled:opacity-50"
+							>
+								{syncingCol === "review" ? (
+									<Loader2 className="size-3.5 animate-spin" />
+								) : (
+									<UploadCloud className="size-3.5" />
+								)}
+								<span>同步复盘到飞书</span>
+							</button>
+						</>
+					)}
 					{currentDocUrl && (
 						<a
 							href={currentDocUrl}
@@ -721,9 +1204,11 @@ export function DailyPlanPage() {
 					<button
 						type="button"
 						aria-label="刷新"
-						onClick={() =>
-							view === "day" ? void fetchDay(date) : void fetchWeek(weekKey)
-						}
+						onClick={() => {
+							if (view === "day") void fetchDay(date);
+							else if (view === "week") void fetchWeek(weekKey);
+							else void fetchMonth(monthKey);
+						}}
 						className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-fill-hover hover:text-foreground"
 					>
 						<RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
@@ -774,668 +1259,263 @@ export function DailyPlanPage() {
 				</div>
 			)}
 
-			{/* Main 2-column body */}
-			<div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-border/60 overflow-y-auto lg:grid-cols-12 lg:divide-x lg:divide-y-0">
-				{/* Left Column: Goals (P0 / P1 / P2) */}
-				<div className="flex flex-col gap-4 overflow-y-auto p-5 lg:col-span-7">
-					{/* Carry-over banner in Day view */}
-					{view === "day" && uncarriedCount > 0 && (
-						<div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/8 px-3.5 py-2.5 text-xs">
-							<span className="text-foreground/90">
-								上一工作日（{carryOver.fromDate}）有{" "}
-								<b>{uncarriedCount}</b> 条未完成或明日待办
-							</span>
-							<button
-								type="button"
-								onClick={handleCarryOver}
-								className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/20 px-2.5 py-1 font-medium text-amber-300 transition-colors hover:bg-amber-500/30"
-							>
-								<span>一键顺延到今天</span>
-								<ArrowRight className="size-3" />
-							</button>
-						</div>
-					)}
-
-					{/* Quick add composer */}
-					<div className="flex items-center gap-2 rounded-lg border border-border/70 bg-muted/20 p-2">
-						<div className="inline-flex shrink-0 items-center rounded-md border border-border/50 bg-background p-0.5 text-xs">
-							{(["P0", "P1", "P2"] as const).map((p) => (
+			{/* Body by View Mode */}
+			{view === "week" && weekPlan ? (
+				<WeekBoardView
+					weekPlan={weekPlan}
+					dailySummaries={dailySummaries}
+					onPersistWeek={persistWeek}
+					onPersistDayRecord={persistDayFromWeekBoard}
+					onOpenDay={(targetDate) => {
+						setDate(targetDate);
+						setView("day");
+					}}
+					onLaunchWorkspace={handleLaunchWorkspaceForItem}
+					onGenerateWeekReview={handleGenerateWeekReview}
+					renderGoalList={(items, onChange) =>
+						renderGoalList(items, onChange, true)
+					}
+				/>
+			) : view === "month" && monthPlan ? (
+				<MonthCalendarView
+					monthPlan={monthPlan}
+					days={monthDays}
+					onPersistMonth={persistMonth}
+					onOpenDay={(targetDate) => {
+						setDate(targetDate);
+						setView("day");
+					}}
+					onOpenWeek={(targetWeek) => {
+						setWeekKey(targetWeek);
+						setView("week");
+					}}
+					renderGoalList={(items, onChange) =>
+						renderGoalList(items, onChange, true)
+					}
+				/>
+			) : dayPlan ? (
+				<div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-border/60 overflow-y-auto lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+					{/* Left Column: Daily Goals */}
+					<div className="flex flex-col gap-4 overflow-y-auto p-5 lg:col-span-7">
+						{uncarriedCount > 0 && (
+							<div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/8 px-3.5 py-2.5 text-xs">
+								<span className="text-foreground/90">
+									上一工作日（{carryOver.fromDate}）有{" "}
+									<b>{uncarriedCount}</b> 条未完成或明日待办
+								</span>
 								<button
-									key={p}
 									type="button"
-									onClick={() => setNewPriority(p)}
-									className={cn(
-										"rounded px-2 py-0.5 font-mono text-[11px] font-medium transition-colors",
-										newPriority === p
-											? PRIORITY_META[p].badgeClass
-											: "text-muted-foreground hover:text-foreground",
-									)}
+									onClick={handleCarryOver}
+									className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/20 px-2.5 py-1 font-medium text-amber-300 transition-colors hover:bg-amber-500/30"
 								>
-									{p}
+									<span>一键顺延到今天</span>
+									<ArrowRight className="size-3" />
 								</button>
-							))}
-						</div>
-						<input
-							type="text"
-							value={newTitle}
-							onChange={(e) => setNewTitle(e.target.value)}
-							onKeyDown={(e) => {
-								if (e.key === "Enter" && !e.nativeEvent.isComposing) {
-									e.preventDefault();
-									handleAddItem();
-								}
-							}}
-							placeholder={
-								view === "day"
-									? "写一条今天的目标，回车添加..."
-									: "写一条本周关键目标，回车添加..."
-							}
-							className="min-w-0 flex-1 bg-transparent px-1 text-sm text-foreground outline-none placeholder:text-muted-foreground/60"
-						/>
-						<button
-							type="button"
-							onClick={handleAddItem}
-							disabled={!newTitle.trim()}
-							className="inline-flex shrink-0 items-center gap-1 rounded-md bg-foreground px-2.5 py-1 text-xs font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-40"
-						>
-							<Plus className="size-3.5" />
-							<span>添加</span>
-						</button>
+							</div>
+						)}
+
+						{renderGoalList(dayPlan.items, (updater) =>
+							persistDay({ ...dayPlan, items: updater(dayPlan.items) }, true),
+						)}
 					</div>
 
-					{/* Priority groups */}
-					{(["P0", "P1", "P2"] as const).map((prio) => {
-						const group = activeItems.filter(
-							(it) => it.priority === prio && it.status !== "dropped",
-						);
-						const meta = PRIORITY_META[prio];
-						return (
-							<section key={prio} className="space-y-1.5">
-								<div className="flex items-center gap-2">
-									<span
-										className={cn(
-											"inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 font-mono text-[11px] font-medium",
-											meta.badgeClass,
-										)}
-									>
-										<span className={cn("size-1.5 rounded-full", meta.dotClass)} />
-										{meta.label}
-									</span>
-									<span className="font-mono text-[11px] text-muted-foreground">
-										{group.length}
-									</span>
-								</div>
+					{/* Right Column: Review + Tomorrow + Active Workspaces */}
+					<div className="flex flex-col gap-5 overflow-y-auto p-5 lg:col-span-5">
+						<section className="space-y-2">
+							<div className="flex items-center justify-between">
+								<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+									今日复盘
+								</h2>
+								<button
+									type="button"
+									onClick={handleGenerateDayReview}
+									className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-[11px] text-foreground/90 transition-colors hover:bg-fill-hover"
+								>
+									<Sparkles className="size-3 text-amber-400" />
+									<span>一键生成复盘草稿</span>
+								</button>
+							</div>
+							<textarea
+								value={dayPlan.reviewNote}
+								onChange={(e) =>
+									persistDay({ ...dayPlan, reviewNote: e.target.value })
+								}
+								rows={8}
+								placeholder="晚上点右上角「一键生成复盘草稿」，或直接记录今天进展、卡点和结论..."
+								className="w-full resize-y rounded-lg border border-border/60 bg-muted/15 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-ring"
+							/>
+						</section>
 
-								{group.length === 0 ? (
-									<div className="rounded-md border border-dashed border-border/50 px-3 py-2 text-xs text-muted-foreground/50">
-										暂无 {prio} 目标
-									</div>
-								) : (
-									<div className="space-y-1.5">
-										{group.map((item) => {
-											const isEditing = editingItemId === item.id;
-											const isLinking = linkingItemId === item.id;
-											return (
-												<div
-													key={item.id}
-													className="group rounded-lg border border-border/60 bg-muted/15 px-3 py-2 transition-colors hover:border-border"
-												>
-													<div className="flex items-start gap-2.5">
-														<button
-															type="button"
-															title="点击切换状态（待办 → 进行中 → 已完成）"
-															onClick={() =>
-																updateItems((prev) =>
-																	prev.map((x) =>
-																		x.id === item.id
-																			? { ...x, status: nextStatus(x.status) }
-																			: x,
-																	),
-																)
-															}
-															className="mt-0.5 shrink-0 text-muted-foreground transition-colors hover:text-foreground"
-														>
-															{item.status === "done" ? (
-																<CheckCircle2 className="size-4 text-emerald-500" />
-															) : item.status === "in_progress" ? (
-																<Clock className="size-4 text-amber-400" />
-															) : (
-																<Circle className="size-4" />
-															)}
-														</button>
-
-														<div className="min-w-0 flex-1">
-															{isEditing ? (
-																<div className="space-y-1.5">
-																	<input
-																		type="text"
-																		value={editingTitle}
-																		onChange={(e) =>
-																			setEditingTitle(e.target.value)
-																		}
-																		onKeyDown={(e) => {
-																			if (e.key === "Enter") {
-																				updateItems((prev) =>
-																					prev.map((x) =>
-																						x.id === item.id
-																							? {
-																									...x,
-																									title:
-																										editingTitle.trim() ||
-																										x.title,
-																									notes: editingNotes.trim(),
-																								}
-																							: x,
-																					),
-																				);
-																				setEditingItemId(null);
-																			} else if (e.key === "Escape") {
-																				setEditingItemId(null);
-																			}
-																		}}
-																		className="w-full rounded border border-border bg-background px-2 py-1 text-sm text-foreground outline-none"
-																	/>
-																	<input
-																		type="text"
-																		value={editingNotes}
-																		onChange={(e) =>
-																			setEditingNotes(e.target.value)
-																		}
-																		placeholder="补充备注（可选）..."
-																		className="w-full rounded border border-border/60 bg-background px-2 py-1 text-xs text-muted-foreground outline-none"
-																	/>
-																	<div className="flex items-center gap-1.5">
-																		<button
-																			type="button"
-																			onClick={() => {
-																				updateItems((prev) =>
-																					prev.map((x) =>
-																						x.id === item.id
-																							? {
-																									...x,
-																									title:
-																										editingTitle.trim() ||
-																										x.title,
-																									notes: editingNotes.trim(),
-																								}
-																							: x,
-																					),
-																				);
-																				setEditingItemId(null);
-																			}}
-																			className="rounded bg-foreground px-2 py-0.5 text-[11px] text-background"
-																		>
-																			保存
-																		</button>
-																		<button
-																			type="button"
-																			onClick={() => setEditingItemId(null)}
-																			className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
-																		>
-																			取消
-																		</button>
-																	</div>
-																</div>
-															) : (
-																<div
-																	onDoubleClick={() => {
-																		setEditingItemId(item.id);
-																		setEditingTitle(item.title);
-																		setEditingNotes(item.notes ?? "");
-																	}}
-																	className="cursor-text"
-																>
-																	<div
-																		className={cn(
-																			"text-sm leading-snug",
-																			item.status === "done"
-																				? "text-muted-foreground line-through"
-																				: "text-foreground",
-																		)}
-																	>
-																		{item.title}
-																	</div>
-																	{item.notes && (
-																		<div className="mt-0.5 text-xs text-muted-foreground">
-																			{item.notes}
-																		</div>
-																	)}
-																</div>
-															)}
-
-															{/* Workspace link / launch row */}
-															<div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-																{item.workspaceId ? (
-																	<span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-300">
-																		<button
-																			type="button"
-																			onClick={() =>
-																				handleLaunchWorkspaceForItem(item)
-																			}
-																			className="inline-flex items-center gap-1 hover:underline"
-																		>
-																			<Link2 className="size-3" />
-																			<span className="max-w-[200px] truncate">
-																				{item.workspaceName || "已关联工作区"}
-																			</span>
-																		</button>
-																		<button
-																			type="button"
-																			title="解除关联"
-																			onClick={() =>
-																				updateItems((prev) =>
-																					prev.map((x) =>
-																						x.id === item.id
-																							? {
-																									...x,
-																									workspaceId: null,
-																									workspaceName: null,
-																								}
-																							: x,
-																					),
-																				)
-																			}
-																			className="ml-0.5 opacity-70 hover:opacity-100"
-																		>
-																			<Unlink className="size-2.5" />
-																		</button>
-																	</span>
-																) : (
-																	<>
-																		<button
-																			type="button"
-																			onClick={() =>
-																				handleLaunchWorkspaceForItem(item)
-																			}
-																			className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/70 px-2 py-0.5 text-[11px] text-foreground/85 transition-colors hover:bg-fill-hover"
-																		>
-																			<Play className="size-2.5 fill-current" />
-																			<span>去执行</span>
-																		</button>
-																		<button
-																			type="button"
-																			onClick={() =>
-																				setLinkingItemId(
-																					isLinking ? null : item.id,
-																				)
-																			}
-																			className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
-																		>
-																			<Link2 className="size-3" />
-																			<span>关联工作区</span>
-																		</button>
-																	</>
-																)}
-																{item.source && item.source !== "手动" && (
-																	<span className="text-[10px] text-muted-foreground/70">
-																		· {item.source}
-																	</span>
-																)}
-															</div>
-
-															{isLinking && (
-																<div className="mt-2 max-h-40 overflow-y-auto rounded-md border border-border bg-popover p-1">
-																	{recentWorkspacesForLink.length === 0 ? (
-																		<div className="px-2 py-1 text-xs text-muted-foreground">
-																			暂无可关联工作区
-																		</div>
-																	) : (
-																		recentWorkspacesForLink.map((ws) => (
-																			<button
-																				key={ws.id}
-																				type="button"
-																				onClick={() => {
-																					updateItems((prev) =>
-																						prev.map((x) =>
-																							x.id === item.id
-																								? {
-																										...x,
-																										workspaceId: ws.id,
-																										workspaceName:
-																											ws.name || ws.branch,
-																										status:
-																											x.status === "todo"
-																												? "in_progress"
-																												: x.status,
-																									}
-																								: x,
-																						),
-																					);
-																					setLinkingItemId(null);
-																				}}
-																				className="flex w-full items-center justify-between rounded px-2 py-1 text-left text-xs text-foreground/90 hover:bg-fill-hover"
-																			>
-																				<span className="truncate">
-																					{ws.name || ws.branch}
-																				</span>
-																			</button>
-																		))
-																	)}
-																</div>
-															)}
-														</div>
-
-														{/* Hover actions */}
-														<div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-															<select
-																aria-label="修改优先级"
-																value={item.priority}
-																onChange={(e) => {
-																	const nextP = e.target.value as PlanPriority;
-																	updateItems((prev) =>
-																		prev.map((x) =>
-																			x.id === item.id
-																				? { ...x, priority: nextP }
-																				: x,
-																		),
-																	);
-																}}
-																className="rounded border border-border/60 bg-background px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
-															>
-																<option value="P0">P0</option>
-																<option value="P1">P1</option>
-																<option value="P2">P2</option>
-															</select>
-															<button
-																type="button"
-																aria-label="删除"
-																onClick={() =>
-																	updateItems((prev) =>
-																		prev.filter((x) => x.id !== item.id),
-																	)
-																}
-																className="flex size-6 items-center justify-center rounded text-muted-foreground hover:bg-fill-hover hover:text-destructive"
-															>
-																<Trash2 className="size-3.5" />
-															</button>
-														</div>
-													</div>
-												</div>
-											);
-										})}
-									</div>
-								)}
-							</section>
-						);
-					})}
-				</div>
-
-				{/* Right Column: Review + Active Workspaces (Day) OR 7-day Rollup (Week) */}
-				<div className="flex flex-col gap-5 overflow-y-auto p-5 lg:col-span-5">
-					{view === "day" && dayPlan ? (
-						<>
-							{/* Daily Review */}
-							<section className="space-y-2">
-								<div className="flex items-center justify-between">
-									<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-										今日复盘
-									</h2>
-									<button
-										type="button"
-										onClick={handleGenerateDayReview}
-										className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-[11px] text-foreground/90 transition-colors hover:bg-fill-hover"
-									>
-										<Sparkles className="size-3 text-amber-400" />
-										<span>一键生成复盘草稿</span>
-									</button>
-								</div>
-								<textarea
-									value={dayPlan.reviewNote}
-									onChange={(e) =>
-										persistDay({ ...dayPlan, reviewNote: e.target.value })
+						<section className="space-y-2">
+							<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+								明天要做的（自动顺延至明日）
+							</h2>
+							<input
+								type="text"
+								value={newTomorrow}
+								onChange={(e) => setNewTomorrow(e.target.value)}
+								onKeyDown={(e) => {
+									if (e.key === "Enter" && newTomorrow.trim()) {
+										persistDay(
+											{
+												...dayPlan,
+												tomorrow: [...dayPlan.tomorrow, newTomorrow.trim()],
+											},
+											true,
+										);
+										setNewTomorrow("");
 									}
-									rows={8}
-									placeholder="晚上点右上角「一键生成复盘草稿」，或直接记录今天进展、卡点和结论..."
-									className="w-full resize-y rounded-lg border border-border/60 bg-muted/15 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-ring"
-								/>
-							</section>
-
-							{/* Tomorrow Carry-over List */}
-							<section className="space-y-2">
-								<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-									明天要做的（自动顺延至明日）
-								</h2>
-								<div className="flex items-center gap-1.5">
-									<input
-										type="text"
-										value={newTomorrow}
-										onChange={(e) => setNewTomorrow(e.target.value)}
-										onKeyDown={(e) => {
-											if (e.key === "Enter" && newTomorrow.trim()) {
-												persistDay(
-													{
-														...dayPlan,
-														tomorrow: [
-															...dayPlan.tomorrow,
-															newTomorrow.trim(),
-														],
-													},
-													true,
-												);
-												setNewTomorrow("");
-											}
-										}}
-										placeholder="记一条明天接着干的事，回车添加..."
-										className="min-w-0 flex-1 rounded-md border border-border/60 bg-muted/15 px-2.5 py-1.5 text-xs text-foreground outline-none"
-									/>
-								</div>
-								{dayPlan.tomorrow.length > 0 && (
-									<div className="space-y-1">
-										{dayPlan.tomorrow.map((t, idx) => (
-											<div
-												key={`${t}-${idx}`}
-												className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/10 px-2.5 py-1 text-xs"
-											>
-												<span className="truncate text-foreground/90">
-													{t}
-												</span>
-												<button
-													type="button"
-													onClick={() =>
-														persistDay(
-															{
-																...dayPlan,
-																tomorrow: dayPlan.tomorrow.filter(
-																	(_, i) => i !== idx,
-																),
-															},
-															true,
-														)
-													}
-													className="text-muted-foreground hover:text-destructive"
-												>
-													<Trash2 className="size-3" />
-												</button>
-											</div>
-										))}
-									</div>
-								)}
-							</section>
-
-							{/* Unplanned items */}
-							{dayPlan.unplanned.length > 0 && (
-								<section className="space-y-1.5">
-									<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-										计划外产出
-									</h2>
-									<div className="space-y-1">
-										{dayPlan.unplanned.map((u) => (
-											<div
-												key={u.id}
-												className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/15 px-2.5 py-1.5 text-xs"
-											>
-												<button
-													type="button"
-													onClick={() => {
-														if (u.workspaceId) {
-															void navigate({
-																to: "/workspace/$workspaceId",
-																params: { workspaceId: u.workspaceId },
-															});
-														}
-													}}
-													className="truncate text-left text-foreground/90 hover:underline"
-												>
-													✅ {u.title}
-												</button>
-												<button
-													type="button"
-													onClick={() =>
-														persistDay(
-															{
-																...dayPlan,
-																unplanned: dayPlan.unplanned.filter(
-																	(x) => x.id !== u.id,
-																),
-															},
-															true,
-														)
-													}
-													className="text-muted-foreground hover:text-destructive"
-												>
-													<Trash2 className="size-3" />
-												</button>
-											</div>
-										))}
-									</div>
-								</section>
-							)}
-
-							{/* Auto-discovered active workspaces today */}
-							<section className="space-y-2">
-								<div className="flex items-center justify-between">
-									<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-										今日活跃工作区（未关联目标）
-									</h2>
-									<span className="font-mono text-[11px] text-muted-foreground">
-										{activeWorkspacesOnDay.length}
-									</span>
-								</div>
-								{activeWorkspacesOnDay.length === 0 ? (
-									<div className="rounded-md border border-dashed border-border/50 px-3 py-2 text-xs text-muted-foreground/60">
-										暂无未关联的今日活跃工作区
-									</div>
-								) : (
-									<div className="space-y-1">
-										{activeWorkspacesOnDay.map((ws) => (
-											<div
-												key={ws.id}
-												className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/10 px-2.5 py-1.5 text-xs"
-											>
-												<button
-													type="button"
-													onClick={() =>
-														void navigate({
-															to: "/workspace/$workspaceId",
-															params: { workspaceId: ws.id },
-														})
-													}
-													className="min-w-0 flex-1 truncate text-left text-foreground/90 hover:underline"
-												>
-													{ws.name || ws.branch}
-												</button>
-												<button
-													type="button"
-													onClick={() =>
-														persistDay(
-															{
-																...dayPlan,
-																unplanned: [
-																	...dayPlan.unplanned,
-																	{
-																		id: makeId("unplanned"),
-																		title: ws.name || ws.branch,
-																		workspaceId: ws.id,
-																		workspaceName: ws.name || ws.branch,
-																		status: "done",
-																	},
-																],
-															},
-															true,
-														)
-													}
-													className="shrink-0 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-fill-hover hover:text-foreground"
-												>
-													+ 计划外
-												</button>
-											</div>
-										))}
-									</div>
-								)}
-							</section>
-						</>
-					) : view === "week" && weekPlan ? (
-						<>
-							{/* 7-day progress rollup */}
-							<section className="space-y-2">
-								<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-									本周每日推进
-								</h2>
-								<div className="space-y-1.5">
-									{dailySummaries.map((d) => {
-										const pct =
-											d.total > 0 ? Math.round((d.done / d.total) * 100) : 0;
-										return (
+								}}
+								placeholder="记一条明天接着干的事，回车添加..."
+								className="w-full rounded-md border border-border/60 bg-muted/15 px-2.5 py-1.5 text-xs text-foreground outline-none"
+							/>
+							{dayPlan.tomorrow.length > 0 && (
+								<div className="space-y-1">
+									{dayPlan.tomorrow.map((t, idx) => (
+										<div
+											key={`${t}-${idx}`}
+											className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/10 px-2.5 py-1 text-xs"
+										>
+											<span className="truncate text-foreground/90">{t}</span>
 											<button
-												key={d.date}
+												type="button"
+												onClick={() =>
+													persistDay(
+														{
+															...dayPlan,
+															tomorrow: dayPlan.tomorrow.filter(
+																(_, i) => i !== idx,
+															),
+														},
+														true,
+													)
+												}
+												className="text-muted-foreground hover:text-destructive"
+											>
+												<Trash2 className="size-3" />
+											</button>
+										</div>
+									))}
+								</div>
+							)}
+						</section>
+
+						{dayPlan.unplanned.length > 0 && (
+							<section className="space-y-1.5">
+								<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+									计划外产出
+								</h2>
+								<div className="space-y-1">
+									{dayPlan.unplanned.map((u) => (
+										<div
+											key={u.id}
+											className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/15 px-2.5 py-1.5 text-xs"
+										>
+											<button
 												type="button"
 												onClick={() => {
-													setDate(d.date);
-													setView("day");
+													if (u.workspaceId) {
+														void navigate({
+															to: "/workspace/$workspaceId",
+															params: { workspaceId: u.workspaceId },
+														});
+													}
 												}}
-												className="flex w-full items-center gap-3 rounded-lg border border-border/60 bg-muted/15 px-3 py-2 text-left transition-colors hover:border-border hover:bg-muted/30"
+												className="truncate text-left text-foreground/90 hover:underline"
 											>
-												<span className="w-24 shrink-0 font-mono text-xs text-foreground">
-													{d.date.slice(5)} {d.weekday}
-												</span>
-												<div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-													<div
-														className="h-full rounded-full bg-emerald-500 transition-all"
-														style={{ width: `${pct}%` }}
-													/>
-												</div>
-												<span className="w-12 shrink-0 text-right font-mono text-[11px] text-muted-foreground">
-													{d.done}/{d.total}
-												</span>
+												✅ {u.title}
 											</button>
-										);
-									})}
+											<button
+												type="button"
+												onClick={() =>
+													persistDay(
+														{
+															...dayPlan,
+															unplanned: dayPlan.unplanned.filter(
+																(x) => x.id !== u.id,
+															),
+														},
+														true,
+													)
+												}
+												className="text-muted-foreground hover:text-destructive"
+											>
+												<Trash2 className="size-3" />
+											</button>
+										</div>
+									))}
 								</div>
 							</section>
+						)}
 
-							{/* Weekly Review */}
-							<section className="space-y-2">
-								<div className="flex items-center justify-between">
-									<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-										本周复盘
-									</h2>
-									<button
-										type="button"
-										onClick={handleGenerateWeekReview}
-										className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-[11px] text-foreground/90 transition-colors hover:bg-fill-hover"
-									>
-										<Sparkles className="size-3 text-amber-400" />
-										<span>一键汇总本周复盘</span>
-									</button>
+						<section className="space-y-2">
+							<div className="flex items-center justify-between">
+								<h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+									今日活跃工作区（未关联目标）
+								</h2>
+								<span className="font-mono text-[11px] text-muted-foreground">
+									{activeWorkspacesOnDay.length}
+								</span>
+							</div>
+							{activeWorkspacesOnDay.length === 0 ? (
+								<div className="rounded-md border border-dashed border-border/50 px-3 py-2 text-xs text-muted-foreground/60">
+									暂无未关联的今日活跃工作区
 								</div>
-								<textarea
-									value={weekPlan.reviewNote}
-									onChange={(e) =>
-										persistWeek({ ...weekPlan, reviewNote: e.target.value })
-									}
-									rows={10}
-									placeholder="点击「一键汇总本周复盘」自动聚合 7 天产出，或直接补充本周总结..."
-									className="w-full resize-y rounded-lg border border-border/60 bg-muted/15 p-3 font-mono text-xs leading-relaxed text-foreground outline-none focus:border-ring"
-								/>
-							</section>
-						</>
-					) : (
-						<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
-							{loading ? "加载中..." : "暂无数据"}
-						</div>
-					)}
+							) : (
+								<div className="space-y-1">
+									{activeWorkspacesOnDay.map((ws) => (
+										<div
+											key={ws.id}
+											className="flex items-center justify-between gap-2 rounded-md border border-border/50 bg-muted/10 px-2.5 py-1.5 text-xs"
+										>
+											<button
+												type="button"
+												onClick={() =>
+													void navigate({
+														to: "/workspace/$workspaceId",
+														params: { workspaceId: ws.id },
+													})
+												}
+												className="min-w-0 flex-1 truncate text-left text-foreground/90 hover:underline"
+											>
+												{ws.name || ws.branch}
+											</button>
+											<button
+												type="button"
+												onClick={() =>
+													persistDay(
+														{
+															...dayPlan,
+															unplanned: [
+																...dayPlan.unplanned,
+																{
+																	id: makeId("unplanned"),
+																	title: ws.name || ws.branch,
+																	workspaceId: ws.id,
+																	workspaceName: ws.name || ws.branch,
+																	status: "done",
+																},
+															],
+														},
+														true,
+													)
+												}
+												className="shrink-0 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-fill-hover hover:text-foreground"
+											>
+												+ 计划外
+											</button>
+										</div>
+									))}
+								</div>
+							)}
+						</section>
+					</div>
 				</div>
-			</div>
+			) : (
+				<div className="flex flex-1 items-center justify-center text-xs text-muted-foreground">
+					{loading ? "加载中..." : "暂无数据"}
+				</div>
+			)}
 		</div>
 	);
 }
