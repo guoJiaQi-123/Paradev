@@ -7,7 +7,7 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
 
 const freshFor = (query: { state: { data?: AgentModelCatalog } }) =>
-	query.state.data?.availability === "reported" ? 60_000 : 0;
+	query.state.data?.availability === "reported" ? 10 * 60_000 : 0;
 
 type Surface = "chat" | "terminal";
 type Agent = {
@@ -49,15 +49,17 @@ export function useAgentModelCatalog(
 	session?: { id: string; presetId: string },
 ): Record<string, Catalog> {
 	const queryClient = useQueryClient();
-	const queryKey = (agent: Agent) => [
-		"agent-model-catalog",
-		hostUrl,
-		agent.id,
-		agent.surface ?? surface,
-		workspaceId,
-		projectId,
-		session?.id,
-	];
+	const queryKey = (agent: Agent) => {
+		const matchedSessionId =
+			agent.presetId === session?.presetId ? session?.id : undefined;
+		return [
+			"agent-model-catalog",
+			hostUrl,
+			agent.id,
+			agent.surface ?? surface,
+			matchedSessionId,
+		];
+	};
 	const queryFn = (agent: Agent) => () =>
 		getHostServiceClientByUrl(hostUrl as string).agents.models.query({
 			agent: agent.id,
@@ -72,7 +74,7 @@ export function useAgentModelCatalog(
 			queryFn: queryFn(agent),
 			enabled: false,
 			staleTime: freshFor,
-			gcTime: 5 * 60_000,
+			gcTime: 30 * 60_000,
 			retry: false,
 		})),
 	});

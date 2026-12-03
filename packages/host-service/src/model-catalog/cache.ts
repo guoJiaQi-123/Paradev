@@ -2,25 +2,47 @@ import type { AgentModelCatalog } from "@superset/shared/agent-models";
 
 type Entry = { catalog: AgentModelCatalog; expiresAt: number };
 
-/** Shares one probe between callers and keeps its result for a short time. */
+const DEFAULT_TTL_MS = 15 * 60_000;
+const FAILED_TTL_MS = 30_000;
+
+/**
+ * Shares one probe between callers and keeps reported catalogs for 15 minutes
+ * with stale-while-revalidate: once expired, callers immediately receive the
+ * last reported catalog while a single background refresh updates the cache.
+ */
 export class ModelCatalogCache {
 	private entries = new Map<string, Entry>();
 	private pending = new Map<string, Promise<AgentModelCatalog>>();
 	constructor(
 		private readonly now = Date.now,
-		private readonly ttl = 60_000,
+		private readonly ttl = DEFAULT_TTL_MS,
+		private readonly failedTtl = FAILED_TTL_MS,
 	) {}
-	async get(
+	private startLoad(
 		key: string,
 		load: () => Promise<AgentModelCatalog>,
 	): Promise<AgentModelCatalog> {
-		const hit = this.entries.get(key);
-		if (hit && hit.expiresAt > this.now()) return hit.catalog;
-		const pending = this.pending.get(key);
-		if (pending) return pending;
+		const existing = this.pending.get(key);
+		if (existing) return existing;
 		const work = load()
 			.then((catalog) => {
-				this.entries.set(key, { catalog, expiresAt: this.now() + this.ttl });
+				const ttl =
+					catalog.availability === "reported"
+						? this.ttl
+						: Math.min(this.ttl, this.failedTtl);
+				const prev = this.entries.get(key);
+				// Do not clobber a previously reported catalog with a transient failure.
+				if (
+					catalog.availability !== "reported" &&
+					prev?.catalog.availability === "reported"
+				) {
+					this.entries.set(key, {
+						catalog: prev.catalog,
+						expiresAt: this.now() + ttl,
+					});
+					return prev.catalog;
+				}
+				this.entries.set(key, { catalog, expiresAt: this.now() + ttl });
 				return catalog;
 			})
 			.finally(() => {
@@ -28,5 +50,17 @@ export class ModelCatalogCache {
 			});
 		this.pending.set(key, work);
 		return work;
+	}
+	async get(
+		key: string,
+		load: () => Promise<AgentModelCatalog>,
+	): Promise<AgentModelCatalog> {
+		const hit = this.entries.get(key);
+		if (hit && hit.expiresAt > this.now()) return hit.catalog;
+		if (hit && hit.catalog.availability === "reported") {
+			void this.startLoad(key, load).catch(() => undefined);
+			return hit.catalog;
+		}
+		return this.startLoad(key, load);
 	}
 }

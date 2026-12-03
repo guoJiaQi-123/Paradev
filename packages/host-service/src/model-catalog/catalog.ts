@@ -239,30 +239,38 @@ export async function discoverAgentModels(
 		projectId?: string;
 	},
 ): Promise<AgentModelCatalog> {
-	const signal = AbortSignal.timeout(DISCOVERY_DEADLINE_MS);
-	let presetId =
-		resolveHostAgentConfig(db, input.agent)?.presetId ?? input.agent;
+	const config = resolveHostAgentConfig(db, input.agent);
+	let presetId = config?.presetId ?? input.agent;
 	let cache = caches.get(db);
 	if (!cache) {
 		cache = new ModelCatalogCache();
 		caches.set(db, cache);
 	}
+	if (!config) return bundledCatalog(presetId);
+
+	// Key by agent config + surface (not cwd/workspaceId/projectId) so switching
+	// projects or workspaces reuses the warm catalog without re-spawning ACP.
+	const fastKey = createHash("sha256")
+		.update(JSON.stringify([config, input.surface]))
+		.digest("hex");
+
 	try {
-		const ctx = await abortable(
-			context(
-				db,
-				input.agent,
-				input.surface,
-				input.workspaceId,
-				input.projectId,
-				signal,
-			),
-			signal,
-		);
-		presetId = ctx.presetId;
 		refreshModelMetadata();
-		const catalog = await cache.get(ctx.key, async () => {
+		const catalog = await cache.get(fastKey, async () => {
+			const signal = AbortSignal.timeout(DISCOVERY_DEADLINE_MS);
 			try {
+				const ctx = await abortable(
+					context(
+						db,
+						input.agent,
+						input.surface,
+						input.workspaceId,
+						input.projectId,
+						signal,
+					),
+					signal,
+				);
+				presetId = ctx.presetId;
 				const found = await discover(db, ctx, input.surface, signal);
 				return {
 					...found,
@@ -276,12 +284,19 @@ export async function discoverAgentModels(
 						surface: input.surface,
 						error,
 					});
-				return bundledCatalog(ctx.presetId);
+				return bundledCatalog(presetId);
 			}
 		});
+		const resolvedPresetId =
+			input.surface === "chat"
+				? chatLaunchPresetId(config)
+				: resolveAgentLaunchPresetId(config.presetId, config.command);
 		if (input.surface === "terminal")
-			recordTerminalCatalog(db, ctx.config.id, catalog);
-		return { ...catalog, models: enrichModels(catalog.models, ctx.presetId) };
+			recordTerminalCatalog(db, config.id, catalog);
+		return {
+			...catalog,
+			models: enrichModels(catalog.models, resolvedPresetId),
+		};
 	} catch (error) {
 		console.warn("[model-discovery] failed", {
 			agent: input.agent,

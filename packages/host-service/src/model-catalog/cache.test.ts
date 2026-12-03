@@ -22,3 +22,33 @@ test("callers share one probe and its result until it expires", async () => {
 	await cache.get("key", load);
 	expect(loads).toBe(2);
 });
+
+test("returns stale reported catalog immediately while refreshing in background", async () => {
+	let now = 0;
+	let releaseRefresh!: () => void;
+	const refreshed: AgentModelCatalog = {
+		models: [{ id: "two", label: "Two" }],
+		availability: "reported",
+	};
+	let call = 0;
+	const cache = new ModelCatalogCache(() => now, 10);
+	const load = async () => {
+		call++;
+		if (call === 1) return catalog;
+		await new Promise<void>((resolve) => {
+			releaseRefresh = resolve;
+		});
+		return refreshed;
+	};
+
+	expect(await cache.get("k", load)).toEqual(catalog);
+	now = 20;
+	// Does not block on the in-flight refresh.
+	expect(await cache.get("k", load)).toEqual(catalog);
+	expect(call).toBe(2);
+
+	releaseRefresh();
+	await Promise.resolve();
+	await Promise.resolve();
+	expect(await cache.get("k", load)).toEqual(refreshed);
+});

@@ -96,12 +96,23 @@ export function useLaunchModels({
 		? selectedModel
 		: null;
 
-	const load = useRef(discovered?.load);
-	load.current = discovered?.load;
-	const catalogKey = discovered?.key;
+	// Pre-warm all available agent catalogs for the current host so switching
+	// agent icons in the model picker opens instantly without a cold ACP probe.
+	const catalogsRef = useRef(catalogs);
+	catalogsRef.current = catalogs;
+	const warmSignature = useMemo(
+		() =>
+			modelAgents
+				.map((agent) => catalogs[agent.id]?.key ?? agent.id)
+				.join("|"),
+		[modelAgents, catalogs],
+	);
 	useEffect(() => {
-		if (catalogKey) load.current?.();
-	}, [catalogKey]);
+		if (!acpChatSettled || !hostUrl || !warmSignature) return;
+		for (const catalog of Object.values(catalogsRef.current)) {
+			catalog.load();
+		}
+	}, [acpChatSettled, hostUrl, warmSignature]);
 
 	return {
 		catalogs,
