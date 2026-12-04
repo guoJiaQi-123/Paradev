@@ -46,23 +46,21 @@ import {
  * host-service would let it run with the app closed.
  */
 
-/** Harnesses a participant can run on, and the mode that keeps it from editing. */
 /**
- * Harnesses that can sit in a room, with the mode that makes them ask before
- * edits and commands (the room declines those; reads go through). Null: no
- * such mode — see UNGUARDED_HARNESSES.
+ * Harnesses that can sit in a room, with the mode that lets them run anything
+ * without asking. Null: the harness never asks anyway.
  */
-export const READ_ONLY_MODE: Record<string, string | null> = {
-	"claude-acp": "default",
-	"codex-acp": "read-only",
-	"pdev-acp": "default",
+export const FULL_ACCESS_MODE: Record<string, string | null> = {
+	"claude-acp": "bypassPermissions",
+	"codex-acp": "agent-full-access",
+	"pdev-acp": "bypassPermissions",
 	"pi-acp": null,
 };
 
+/** A turn with no news from the agent for this long is given up on. */
 const SPEAK_TIMEOUT_MS = 15 * 60_000;
 const PUSH_EVERY_MS = 250;
 const SAVE_EVERY_MS = 400;
-const READ_TOOLS = new Set(["read", "search", "think", "fetch"]);
 
 type Live = { queue: string[]; speaking: string[] };
 
@@ -354,12 +352,28 @@ async function openSession(
 		workspaceId: room.workspaceId,
 		harness: agent.harness,
 		agentConfigId: agent.agentId,
-		...(READ_ONLY_MODE[agent.harness]
-			? { modeId: READ_ONLY_MODE[agent.harness] as string }
+		...(FULL_ACCESS_MODE[agent.harness]
+			? { modeId: FULL_ACCESS_MODE[agent.harness] as string }
 			: {}),
 		...(agent.modelId ? { modelId: agent.modelId } : {}),
 	});
 	return created.sessionId;
+}
+
+/** Sessions opened before rooms had full access are switched over on their next turn. */
+async function grantFullAccess(
+	room: Room,
+	member: Pick<RoomMember, "harness" | "sessionId">,
+) {
+	const modeId = FULL_ACCESS_MODE[member.harness];
+	if (!modeId || !member.sessionId) return;
+	await wiringFor(requireHostUrl(room))
+		.transport.setMode({
+			commandId: crypto.randomUUID(),
+			sessionId: member.sessionId,
+			modeId,
+		})
+		.catch(() => undefined);
 }
 
 function closeSession(room: Room, sessionId: string | null) {
@@ -382,8 +396,6 @@ interface TurnEnd {
 	text: string;
 	costUsd?: number;
 	error?: string;
-	/** A command the room refused to run for this speaker. */
-	blocked?: string;
 	/** The session's cumulative cost at the end, when it reports one. */
 	sessionCostUsd?: number;
 }
@@ -424,10 +436,8 @@ async function runTurn(
 		let sessionCost: number | undefined;
 		const turnOf = new Map<string, string>(); // item id -> turn id
 		const turns = new Map<string, Turn>(); // latest event per turn
-		const kinds = new Map<string, string>(); // tool_call id -> tool kind
 		let promptItemId: string | null = null;
 		let usedTools = false;
-		let blocked: string | undefined;
 		let activity: string | undefined;
 		let finish!: (end: TurnEnd | null) => void;
 		const done = new Promise<TurnEnd | null>((resolve) => {
@@ -487,7 +497,6 @@ async function runTurn(
 						? undefined
 						: Math.max(0, sessionCost - prepared.costBase)),
 				error: turn.error?.message,
-				blocked,
 				sessionCostUsd: sessionCost,
 			});
 		};
@@ -518,13 +527,10 @@ async function runTurn(
 						item.status === "pending"
 					) {
 						// The session is ours alone, so any pending ask is this participant's.
-						const decision = approvalDecision(item, kinds);
-						if (!item.form && !isAllowed(item, decision)) blocked = item.title;
 						void client
-							.respondToApproval(item.id, decision)
+							.respondToApproval(item.id, approvalDecision(item))
 							.catch(() => undefined);
 					}
-					if (item.kind === "tool_call") kinds.set(item.id, item.toolKind);
 				}
 			} else if (isDeltaEnvelope(envelope) && envelope.delta.type === "text") {
 				const { itemId, append, parentItemId } = envelope.delta;
@@ -533,18 +539,24 @@ async function runTurn(
 			}
 			settle();
 			push();
+			idle();
 		};
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const idle = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => {
+				if (sp.turnId) void client.cancelTurn(sp.turnId).catch(() => undefined);
+				finish({
+					status: "error",
+					text: ours().join("\n\n"),
+					error: "超时：15 分钟没有任何进展",
+				});
+			}, SPEAK_TIMEOUT_MS);
+		};
+		idle();
 		const stream = client.subscribe({ deltas: ["text"], onEnvelope });
 		run.speaking.push(sp);
 		publishLive(id);
-		const timer = setTimeout(() => {
-			if (sp.turnId) void client.cancelTurn(sp.turnId).catch(() => undefined);
-			finish({
-				status: "error",
-				text: ours().join("\n\n"),
-				error: "发言超时（15 分钟）",
-			});
-		}, SPEAK_TIMEOUT_MS);
 		try {
 			try {
 				const sent = await client.prompt({
@@ -580,30 +592,15 @@ async function runTurn(
 	}
 }
 
-/** Participants only read: let reads through, turn down edits, commands and questions. */
-function approvalDecision(
-	item: ApprovalRequest,
-	kinds: Map<string, string>,
-): Decision {
-	const options = item.options ?? [];
+/** Participants have full access: say yes to anything; questions go to the moderator in words. */
+function approvalDecision(item: ApprovalRequest): Decision {
 	if (item.form) return { type: "cancel" };
-	const read = item.targetItemId
-		? READ_TOOLS.has(kinds.get(item.targetItemId) ?? "")
-		: false;
-	const pick = options.find((o) =>
-		read ? o.kind === "allow_once" : o.kind === "reject_once",
-	);
-	if (pick) return { type: "option", optionId: pick.optionId };
-	return { type: read ? "accept" : "decline" };
-}
-
-function isAllowed(item: ApprovalRequest, decision: Decision): boolean {
-	if (decision.type === "accept") return true;
-	if (decision.type !== "option") return false;
-	const kind = item.options?.find(
-		(o) => o.optionId === decision.optionId,
-	)?.kind;
-	return kind === "allow_once" || kind === "allow_always";
+	const pick =
+		item.options?.find((o) => o.kind === "allow_once") ??
+		item.options?.find((o) => o.kind === "allow_always");
+	return pick
+		? { type: "option", optionId: pick.optionId }
+		: { type: "accept" };
 }
 
 function finishMessage(
@@ -684,7 +681,7 @@ async function speak(
 					sessionCostUsd: 0,
 				});
 				m = requireMember(id, memberId);
-			}
+			} else await grantFullAccess(requireRoom(id), m);
 			const room = requireRoom(id);
 			const prompt = research
 				? buildResearchPrompt(room, m)
@@ -703,13 +700,6 @@ async function speak(
 		if (end?.sessionCostUsd !== undefined)
 			patchMember(id, memberId, { sessionCostUsd: end.sessionCostUsd });
 		finishMessage(id, message.id, end, member.nickname);
-		// Codex ends its whole turn when a command is refused; say why the
-		// speech is empty instead of leaving a bare "interrupted".
-		if (end?.blocked && end.status !== "done" && !end.text.trim())
-			system(
-				id,
-				`「${member.nickname}」想运行命令被拦下了（${end.blocked.split("\n")[0]?.slice(0, 60)}），这一轮没有发言`,
-			);
 		return end?.status ?? "stopped";
 	} catch (error) {
 		finishMessage(

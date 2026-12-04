@@ -73,7 +73,6 @@ import {
 	LuSend,
 	LuSquare,
 	LuTrash2,
-	LuTriangleAlert,
 	LuUserMinus,
 	LuUserPlus,
 	LuUsers,
@@ -91,10 +90,10 @@ import {
 	addMember,
 	createRoom,
 	deleteRoom,
+	FULL_ACCESS_MODE,
 	loadRooms,
 	type NewMember,
 	postMessage,
-	READ_ONLY_MODE,
 	removeMember,
 	renameMember,
 	retrySpeaker,
@@ -124,7 +123,6 @@ import {
 	type RoomStatus,
 	topicTitle,
 	transcriptMarkdown,
-	UNGUARDED_HARNESSES,
 } from "./roomLogic";
 
 const SELECTED_KEY = "paradev.discussionRoom.selected";
@@ -238,7 +236,7 @@ function useParticipantAgents(hostUrl: string | null) {
 				const harness = acpHarnessForPreset(
 					agent.launchPresetId ?? agent.presetId,
 				);
-				return harness && harness in READ_ONLY_MODE
+				return harness && harness in FULL_ACCESS_MODE
 					? [{ ...agent, harness }]
 					: [];
 			}),
@@ -420,18 +418,6 @@ function TextDialog({
 	);
 }
 
-/** Shown under a participant whose harness never asks before acting. */
-function UnguardedNote({ harness }: { harness: string | undefined }) {
-	if (!harness || !UNGUARDED_HARNESSES.has(harness)) return null;
-	return (
-		<p className="flex items-start gap-1 pl-8 text-amber-700 text-xs dark:text-amber-300">
-			<LuTriangleAlert className="mt-px size-3.5 shrink-0" />
-			这个 agent
-			不会请求审批，讨论室无法阻止它运行命令或改文件，只靠提示词约束它只读。它也因此能运行脚本查资料。
-		</p>
-	);
-}
-
 /** An agent and its model, side by side. */
 function AgentPicker({
 	agents,
@@ -585,7 +571,7 @@ function NewRoomDialog({
 		}
 	});
 	const blocker = !chosen
-		? "还没有工作区。先建一个工作区，参与者会在里面只读查看代码。"
+		? "还没有工作区。先建一个工作区，参与者会在里面查代码、跑脚本。"
 		: !hostUrl
 			? "连不上这个工作区所在的主机。"
 			: isFetched && agents.length === 0
@@ -639,7 +625,7 @@ function NewRoomDialog({
 				<DialogHeader>
 					<DialogTitle>新建讨论</DialogTitle>
 					<DialogDescription>
-						选几个模型围绕一个话题讨论，你是主持人。参与者只用昵称互相称呼，可以只读查看工作区里的代码。
+						选几个模型围绕一个话题讨论，你是主持人。参与者只用昵称互相称呼，在工作区里有完整权限，可以自己查代码、跑脚本找数据。
 					</DialogDescription>
 				</DialogHeader>
 				<div className="space-y-4">
@@ -659,7 +645,7 @@ function NewRoomDialog({
 					</div>
 					<div className="grid gap-4 sm:grid-cols-2">
 						<div className="space-y-1.5">
-							<Label>工作区（参与者在这里只读查看代码）</Label>
+							<Label>工作区（参与者在这里有完整权限）</Label>
 							<Select
 								value={chosen?.workspace.id ?? ""}
 								onValueChange={setWorkspaceId}
@@ -810,9 +796,6 @@ function NewRoomDialog({
 										<LuX className="size-4" />
 									</Button>
 								</div>
-								<UnguardedNote
-									harness={agents.find((a) => a.id === m.agentId)?.harness}
-								/>
 								{nicknameErrors[i] && (
 									<p className="pl-8 text-destructive text-xs">
 										{nicknameErrors[i]}
@@ -939,11 +922,6 @@ function AddMemberDialog({
 										setModelId(m);
 									}}
 								/>
-								<div className="-ml-8">
-									<UnguardedNote
-										harness={agents.find((a) => a.id === agentId)?.harness}
-									/>
-								</div>
 							</>
 						)}
 					</div>
@@ -1231,7 +1209,7 @@ function RoomDetail({ room }: { room: Room }) {
 							<StatusBadge room={room} />
 							<span
 								className="flex min-w-0 items-center gap-1"
-								title="参与者在这个工作区里只读查看代码"
+								title="参与者在这个工作区里有完整权限"
 							>
 								<LuFolderGit2 className="size-3.5 shrink-0" />
 								<span className="truncate">{room.workspaceLabel}</span>
@@ -1318,20 +1296,10 @@ function RoomDetail({ room }: { room: Room }) {
 												? "border-primary/60 bg-primary/10"
 												: "hover:bg-accent",
 										)}
-										title={`${m.nickname}（${agentText(m)}）${
-											UNGUARDED_HARNESSES.has(m.harness)
-												? "：不会请求审批，讨论室无法阻止它运行命令或改文件"
-												: ""
-										}`}
+										title={`${m.nickname}（${agentText(m)}）`}
 									>
 										<Avatar member={m} size={22} speaking={isSpeaking} />
 										{m.nickname}
-										{UNGUARDED_HARNESSES.has(m.harness) && (
-											<LuTriangleAlert
-												className="size-3 text-amber-600 dark:text-amber-400"
-												aria-label="不受只读限制"
-											/>
-										)}
 										{position >= 0 && (
 											<span className="text-primary text-xs">
 												{position === 0 ? "下一个" : `第 ${position + 1} 个`}

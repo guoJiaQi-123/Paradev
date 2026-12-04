@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
 	buildResearchPrompt,
+	buildSummaryPrompt,
 	buildTurnPrompt,
 	checkNickname,
 	needsResearch,
@@ -275,14 +276,13 @@ test("a question to the moderator is flagged until the moderator speaks", () => 
 	).toBeNull();
 });
 
-test("a participant the room can't hold to read-only gets the rule in words", () => {
+test("participants are told they have full access and to look data up themselves", () => {
 	const pi = { ...member("p", "阿岚"), harness: "pi-acp" };
 	const claude = member("c", "青柠");
 	const room = roomOf({ round: 0, members: [pi, claude] });
-	const piBrief = buildResearchPrompt(room, pi);
-	expect(piBrief).toContain("只能运行只读的命令");
-	expect(piBrief).not.toContain("不能运行任何命令");
-	const claudeBrief = buildResearchPrompt(room, claude);
-	expect(claudeBrief).toContain("不能运行任何命令");
-	expect(buildTurnPrompt(room, pi)).toContain("绝对不要修改");
+	for (const m of [pi, claude]) {
+		expect(buildResearchPrompt(room, m)).toContain("你有完整权限");
+		expect(buildTurnPrompt(room, m)).toContain("你有完整权限");
+	}
+	expect(buildSummaryPrompt(room)).toContain("不要写到文件里");
 });

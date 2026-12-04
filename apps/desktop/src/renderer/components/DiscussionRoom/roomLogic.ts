@@ -171,17 +171,8 @@ export function formatTranscript(messages: readonly RoomMessage[]): string {
 	return parts.join("\n\n");
 }
 
-/**
- * Harnesses that never ask before running a command or editing a file, so
- * the room can't refuse anything: read-only rests on the prompt alone.
- */
-export const UNGUARDED_HARNESSES: ReadonlySet<string> = new Set(["pi-acp"]);
-
-const UNGUARDED =
-	"讨论涉及的代码就在当前工作目录里。你可以运行命令来查资料，但只能运行只读的命令（查看、搜索、统计、读取数据）；绝对不要修改、删除、移动、新建任何文件或数据，不要安装依赖、提交代码、改配置，也不要调用会写入外部系统的接口。拿不准一个命令有没有副作用，就不要运行。";
-
-const READ_ONLY =
-	"讨论涉及的代码就在当前工作目录里，可以打开文件查看。注意：这里只能读文件，不能运行任何命令或脚本（会被直接拒绝，你的发言也会因此中断），也不能修改文件。";
+const ACCESS =
+	"讨论涉及的代码就在当前工作目录里。你有完整权限，可以读文件、运行命令和脚本、查数据来调研，不需要请示。缺什么数据就自己去查，查不到再请主持人补充。调研用的临时脚本和文件放到 /tmp 下。";
 
 const RULES = `发言要求：
 - 先判断你是否真的同意前面的观点：不同意就直接反驳并给出理由；同意就不要复述，一句话表态后只补充新的东西。
@@ -190,10 +181,10 @@ const RULES = `发言要求：
 - 区分依据和推测：引用代码或背景材料时说明出处；没有依据的数字和判断，标明是建议或推测。
 - 300 字以内，可以用简短列表，不要用标题；只写你自己的发言，不要替别人发言，不要在开头写自己的名字。
 - 没有新观点时只回复「同意，无补充」；认为可以收敛时，直接给出你心目中的结论草案。
-- 缺少的信息直接说明，请主持人补充。`;
+- 缺少的数据先自己去查；确实查不到的，说明缺什么，请主持人补充。`;
 
 const REMINDER =
-	"（300 字以内；先回应你不同意的地方，再补充新的；没有新观点就只回复「同意，无补充」）";
+	"（300 字以内；先回应你不同意的地方，再补充新的；没有新观点就只回复「同意，无补充」；你有完整权限，缺数据就自己运行命令去查）";
 
 function framing(room: Room, member: RoomMember): string[] {
 	const me = member.nickname;
@@ -204,7 +195,7 @@ function framing(room: Room, member: RoomMember): string[] {
 		"我在组织一场多人讨论，由我主持，你是参与者之一。",
 		`话题：${room.topic}`,
 		`参与者：${names}（你是「${me}」）。我（主持人）也会随时插话。`,
-		UNGUARDED_HARNESSES.has(member.harness) ? UNGUARDED : READ_ONLY,
+		ACCESS,
 	];
 }
 
@@ -220,7 +211,7 @@ export function buildResearchPrompt(room: Room, member: RoomMember): string {
 		"",
 		"正式讨论之前，请你先独立调研，写一份调研简报。其他人也在同时调研，你们看不到彼此的简报；讨论开始时，所有人的简报都会发给大家。",
 		"调研要求：",
-		"- 先想清楚这个话题需要哪些信息，再去工作目录里查相关的代码、文档和数据说明，尽量用一手材料；",
+		"- 先想清楚这个话题需要哪些信息，再去工作目录里查相关的代码、文档和数据，需要统计就自己写脚本跑，尽量用一手材料；",
 		"- 简报包含四部分：",
 		"  1. 关键事实：每条注明出处（文件路径，或话题原文）；",
 		"  2. 和话题相关、别人可能不知道的背景；",
@@ -367,7 +358,7 @@ ${formatTranscript(room.messages.filter((m) => m.role !== "summary"))}
   3. **仍未解决的分歧**；
   4. **需要数据或实验验证的假设**；
   5. **建议的下一步**：具体、可执行的行动项。
-只依据讨论记录写，不要加入讨论里没有出现过的结论；只输出总结本身。`;
+只依据讨论记录写，不要加入讨论里没有出现过的结论，也不需要再去查资料。把总结全文直接写在回复里，不要写到文件里；只输出总结本身。`;
 }
 
 /** Models sometimes still open with their own name. */
