@@ -8,6 +8,7 @@ import {
 	type RoomMessage,
 	shuffleRound,
 	stripSelfPrefix,
+	topicTitle,
 } from "./roomLogic";
 
 const member = (id: string, nickname: string): RoomMember => ({
@@ -104,4 +105,13 @@ test("a model's own name is stripped from the front of its reply", () => {
 	expect(stripSelfPrefix("【青柠】：我觉得可以", "青柠")).toBe("我觉得可以");
 	expect(stripSelfPrefix("青柠: 我觉得可以", "青柠")).toBe("我觉得可以");
 	expect(stripSelfPrefix("我觉得青柠: 可以", "青柠")).toBe("我觉得青柠: 可以");
+});
+
+test("a long topic is titled by its first line", () => {
+	expect(topicTitle("\n  讨论主题：bad case 的定义\n\n【背景】很长很长")).toBe(
+		"bad case 的定义",
+	);
+	expect(topicTitle("要不要换 JWT？")).toBe("要不要换 JWT？");
+	expect(topicTitle("话题：")).toBe("话题：");
+	expect(topicTitle("   ")).toBe("");
 });

@@ -57,6 +57,7 @@ import {
 } from "react";
 import {
 	LuArrowDown,
+	LuChevronDown,
 	LuCopy,
 	LuEllipsis,
 	LuFileText,
@@ -114,6 +115,7 @@ import {
 	type RoomMessage,
 	type RoomMode,
 	type RoomStatus,
+	topicTitle,
 	transcriptMarkdown,
 } from "./roomLogic";
 
@@ -369,7 +371,7 @@ function TextDialog({
 	};
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-md">
+			<DialogContent className={multiline ? "sm:max-w-2xl" : "sm:max-w-md"}>
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
 					{description && <DialogDescription>{description}</DialogDescription>}
@@ -381,7 +383,7 @@ function TextDialog({
 						maxLength={maxLength}
 						onChange={(e) => setValue(e.target.value)}
 						onKeyDown={onKeyDown}
-						className="min-h-24"
+						className="max-h-[55vh] min-h-24 overflow-y-auto break-words"
 					/>
 				) : (
 					<Input
@@ -620,11 +622,14 @@ function NewRoomDialog({
 						<Textarea
 							id="room-topic"
 							autoFocus
-							className="min-h-20"
+							className="max-h-[40vh] min-h-20 overflow-y-auto break-words"
 							placeholder="例如：登录模块要不要从 session 改成 JWT？结合现有代码说说利弊"
 							value={topic}
 							onChange={(e) => setTopic(e.target.value)}
 						/>
+						<p className="text-muted-foreground text-xs">
+							可以写成完整的背景说明；第一行会作为讨论标题显示在列表里。
+						</p>
 					</div>
 					<div className="grid gap-4 sm:grid-cols-2">
 						<div className="space-y-1.5">
@@ -1060,6 +1065,7 @@ function RoomDetail({ room }: { room: Room }) {
 
 	const [text, setText] = useState("");
 	const [renamingTopic, setRenamingTopic] = useState(false);
+	const [showTopic, setShowTopic] = useState(false);
 	const [renaming, setRenaming] = useState<RoomMember | null>(null);
 	const [removing, setRemoving] = useState<RoomMember | null>(null);
 	const [adding, setAdding] = useState(false);
@@ -1112,16 +1118,33 @@ function RoomDetail({ room }: { room: Room }) {
 		el.style.height = `${Math.min(160, el.scrollHeight)}px`;
 	}, [text]);
 
+	const title = topicTitle(room.topic) || room.topic;
+	const hasMoreTopic = room.topic.trim() !== title;
+
 	return (
-		<div className="flex h-full min-h-0 flex-col">
+		<div className="flex h-full min-h-0 min-w-0 flex-col">
 			{/* header */}
 			<div className="shrink-0 border-b px-4 py-3">
 				<div className="flex items-start gap-3">
 					<div className="min-w-0 flex-1">
 						<div className="flex items-center gap-1.5">
-							<h2 className="truncate font-medium text-base" title={room.topic}>
-								{room.topic}
-							</h2>
+							<h2 className="truncate font-medium text-base">{title}</h2>
+							{hasMoreTopic && (
+								<button
+									type="button"
+									className="flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-muted-foreground text-xs hover:bg-accent hover:text-foreground"
+									aria-expanded={showTopic}
+									onClick={() => setShowTopic((v) => !v)}
+								>
+									{showTopic ? "收起话题" : "完整话题"}
+									<LuChevronDown
+										className={cn(
+											"size-3 transition-transform",
+											showTopic && "rotate-180",
+										)}
+									/>
+								</button>
+							)}
 							<button
 								type="button"
 								className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -1198,6 +1221,11 @@ function RoomDetail({ room }: { room: Room }) {
 						</DropdownMenuContent>
 					</DropdownMenu>
 				</div>
+				{showTopic && hasMoreTopic && (
+					<div className="mt-2 max-h-56 overflow-y-auto whitespace-pre-wrap break-words rounded-md bg-muted/40 px-3 py-2 text-muted-foreground text-xs leading-relaxed">
+						{room.topic.trim()}
+					</div>
+				)}
 				{/* members */}
 				<div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-0.5">
 					<LuUsers
@@ -1538,16 +1566,13 @@ function RoomRow({
 			onClick={onSelect}
 			aria-current={active || undefined}
 			className={cn(
-				"block w-full rounded-md px-3 py-2.5 text-left transition-colors",
+				"block w-full min-w-0 overflow-hidden rounded-md px-3 py-2.5 text-left transition-colors",
 				active ? "bg-accent" : "hover:bg-accent/50",
 			)}
 		>
 			<div className="flex items-center gap-2">
-				<span
-					className="min-w-0 flex-1 truncate font-medium text-sm"
-					title={room.topic}
-				>
-					{room.topic}
+				<span className="min-w-0 flex-1 truncate font-medium text-sm">
+					{topicTitle(room.topic)}
 				</span>
 				<StatusBadge room={room} />
 			</div>
@@ -1602,7 +1627,7 @@ export function DiscussionRoomPage() {
 	}, [selected]);
 
 	return (
-		<div className="flex h-full min-h-0 flex-col">
+		<div className="flex h-full min-h-0 w-full min-w-0 flex-col">
 			<ResizablePanelGroup
 				direction="horizontal"
 				autoSaveId="discussion-room-columns"

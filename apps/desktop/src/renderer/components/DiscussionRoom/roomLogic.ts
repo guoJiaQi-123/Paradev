@@ -237,3 +237,19 @@ export function transcriptMarkdown(room: Room): string {
 	}
 	return lines.join("\n");
 }
+
+/**
+ * What a room is called in lists and headers: the topic's first line, minus
+ * a leading "话题：" style label. Long topics are full prompts; their first
+ * line is the title.
+ */
+export function topicTitle(topic: string): string {
+	const first =
+		topic
+			.split("\n")
+			.map((line) => line.trim())
+			.find(Boolean) ?? "";
+	return (
+		first.replace(/^(讨论主题|讨论话题|话题|主题)\s*[:：]\s*/, "") || first
+	);
+}
