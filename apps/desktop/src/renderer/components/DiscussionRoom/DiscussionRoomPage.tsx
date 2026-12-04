@@ -112,6 +112,7 @@ import {
 	MIN_MEMBERS,
 	MODERATOR,
 	moderatorExcerpt,
+	needsResearch,
 	type PauseReason,
 	pendingQuestion,
 	pickNickname,
@@ -147,6 +148,8 @@ const STATUS_LABEL: Record<RoomStatus, string> = {
 	summarizing: "正在总结",
 };
 const PAUSE_HINT: Record<PauseReason, string> = {
+	research:
+		"大家调研完了，有人在问你：在下面补充信息，然后点「开始讨论」，大家会带着所有简报和你的补充开始讨论。",
 	rounds: "设定的轮数讨论完了：可以再讨论几轮，或者请一位来总结。",
 	stopped: "已停止：可以接着讨论，或者请一位来总结。",
 	waiting: "等你安排：点上方的参与者请 Ta 发言，或者让大家各说一次。",
@@ -290,7 +293,9 @@ function StatusBadge({ room }: { room: Room }) {
 			)}
 		>
 			{live && <LuLoaderCircle className="size-3 animate-spin" />}
-			{STATUS_LABEL[room.status]}
+			{room.status === "running" && needsResearch(room)
+				? "调研中"
+				: STATUS_LABEL[room.status]}
 			{room.mode === "random" && room.round > 0 && ` · 第 ${room.round} 轮`}
 		</span>
 	);
@@ -515,7 +520,7 @@ function NewRoomDialog({
 	);
 	const [mode, setMode] = useState<RoomMode>("random");
 	const [rounds, setRounds] = useState(3);
-	const [blindFirstRound, setBlindFirstRound] = useState(true);
+	const [researchFirst, setResearchFirst] = useState(true);
 	const [members, setMembers] = useState<MemberDraft[]>([]);
 
 	useEffect(() => {
@@ -591,7 +596,7 @@ function NewRoomDialog({
 					workspaceLabel: chosen.label,
 					mode,
 					roundsTarget: rounds,
-					blindFirstRound: mode === "random" && blindFirstRound,
+					researchFirst,
 					members: members.map((m) => toNewMember(agents, modelsOf, m)),
 				},
 				start,
@@ -702,26 +707,23 @@ function NewRoomDialog({
 									? "每轮每人按随机顺序各说一次，到设定轮数后暂停，由你决定继续还是总结。"
 									: "由你点名请谁发言，或者让大家各说一次。"}
 							</p>
-							{mode === "random" && (
-								<div className="flex items-start gap-2 pt-1">
-									<Switch
-										id="room-blind"
-										checked={blindFirstRound}
-										onCheckedChange={setBlindFirstRound}
-										className="mt-0.5"
-									/>
-									<Label
-										htmlFor="room-blind"
-										className="block font-normal text-muted-foreground text-xs leading-relaxed"
-									>
-										<span className="font-medium text-foreground">
-											第 1 轮独立发言
-										</span>
-										：大家先各自作答、互相看不到，第 2
-										轮起再看彼此的观点互相回应。能避免所有人顺着第一个发言的人走。
-									</Label>
-								</div>
-							)}
+							<div className="flex items-start gap-2 pt-1">
+								<Switch
+									id="room-research"
+									checked={researchFirst}
+									onCheckedChange={setResearchFirst}
+									className="mt-0.5"
+								/>
+								<Label
+									htmlFor="room-research"
+									className="block font-normal text-muted-foreground text-xs leading-relaxed"
+								>
+									<span className="font-medium text-foreground">
+										先调研再讨论
+									</span>
+									：开始前每人同时独立查看工作区里的代码和资料，各写一份调研简报（事实和出处、缺什么信息、初步判断）。大家拿到所有人的简报后再开始讨论；有人问你问题时会先暂停，等你补充。
+								</Label>
+							</div>
 						</div>
 					</div>
 					<div className="space-y-2">
@@ -1022,6 +1024,11 @@ function MessageView({
 							{agentText(member)}
 						</span>
 					)}
+					{message.kind === "research" && (
+						<span className="shrink-0 rounded bg-primary/10 px-1.5 py-px text-primary text-xs">
+							调研简报
+						</span>
+					)}
 					{message.status === "interrupted" && (
 						<span className="text-amber-600 text-xs dark:text-amber-400">
 							发言被打断
@@ -1050,7 +1057,9 @@ function MessageView({
 				) : (
 					streaming &&
 					!message.activity && (
-						<p className="text-muted-foreground text-sm">思考中…</p>
+						<p className="text-muted-foreground text-sm">
+							{message.kind === "research" ? "调研中…" : "思考中…"}
+						</p>
 					)
 				)}
 				{streaming && message.activity && (
@@ -1084,7 +1093,7 @@ function MessageView({
 function RoomDetail({ room }: { room: Room }) {
 	const live = useRoomsStore((s) => s.live[room.id]);
 	const queue = live?.queue ?? [];
-	const speaking = live?.speaking ?? null;
+	const speaking = live?.speaking ?? [];
 	const members = activeMembers(room);
 	const byId = useMemo(
 		() => new Map(room.members.map((m) => [m.id, m])),
@@ -1094,7 +1103,12 @@ function RoomDetail({ room }: { room: Room }) {
 	const spoke = room.messages.some(
 		(m) => m.role === "member" && m.status !== "streaming" && m.text.trim(),
 	);
-	const speakingNick = speaking ? byId.get(speaking)?.nickname : null;
+	const speakingNames = speaking
+		.map((memberId) => `「${byId.get(memberId)?.nickname ?? "?"}」`)
+		.join("");
+	const researching = room.messages.some(
+		(m) => m.kind === "research" && m.status === "streaming",
+	);
 
 	const [text, setText] = useState("");
 	const [renamingTopic, setRenamingTopic] = useState(false);
@@ -1268,7 +1282,7 @@ function RoomDetail({ room }: { room: Room }) {
 					/>
 					{members.map((m) => {
 						const position = queue.indexOf(m.id);
-						const isSpeaking = speaking === m.id;
+						const isSpeaking = speaking.includes(m.id);
 						return (
 							<DropdownMenu key={m.id}>
 								<DropdownMenuTrigger asChild>
@@ -1396,8 +1410,8 @@ function RoomDetail({ room }: { room: Room }) {
 									<LuLoaderCircle className="size-3.5 animate-spin" />
 									{room.status === "summarizing"
 										? "正在写总结…"
-										: speakingNick
-											? `「${speakingNick}」正在发言…`
+										: speakingNames
+											? `${speakingNames}正在${researching ? "调研" : "发言"}…`
 											: "准备中…"}
 								</span>
 								<Button

@@ -18,18 +18,21 @@ import { chatTransportFor } from "renderer/routes/_authenticated/_dashboard/work
 import { create } from "zustand";
 import {
 	activeMembers,
+	buildResearchPrompt,
 	buildSummaryPrompt,
 	buildTurnPrompt,
 	checkNickname,
 	MAX_MEMBERS,
 	MIN_MEMBERS,
+	needsResearch,
 	parseMentions,
+	pendingQuestion,
 	promptTurn,
 	type Room,
 	type RoomMember,
 	type RoomMessage,
 	type RoomMode,
-	seenAfterTurn,
+	researchTodo,
 	shuffleRound,
 	stripSelfPrefix,
 	unspokenThisRound,
@@ -56,7 +59,7 @@ const PUSH_EVERY_MS = 250;
 const SAVE_EVERY_MS = 400;
 const READ_TOOLS = new Set(["read", "search", "think", "fetch"]);
 
-type Live = { queue: string[]; speaking: string | null };
+type Live = { queue: string[]; speaking: string[] };
 
 interface RoomsState {
 	loaded: boolean;
@@ -197,7 +200,8 @@ interface Run {
 	/** Bumped by every stop; a loop from an older generation just exits. */
 	generation: number;
 	looping: boolean;
-	current: Speaking | null;
+	/** Usually one; everyone at once in the research phase. */
+	speaking: Speaking[];
 }
 
 const runs = new Map<string, Run>();
@@ -212,7 +216,7 @@ function runOf(id: string): Run {
 			lastSpeaker: null,
 			generation: 0,
 			looping: false,
-			current: null,
+			speaking: [],
 		};
 		runs.set(id, run);
 	}
@@ -226,7 +230,9 @@ function publishLive(id: string) {
 			...s.live,
 			[id]: {
 				queue: [...(run?.queue ?? [])],
-				speaking: run?.current?.memberId ?? null,
+				speaking: (run?.speaking ?? []).flatMap((sp) =>
+					sp.memberId ? [sp.memberId] : [],
+				),
 			},
 		},
 	}));
@@ -247,6 +253,15 @@ async function loop(id: string, run: Run, generation: number) {
 	const alive = () => run.generation === generation && Boolean(getRoom(id));
 	try {
 		while (alive()) {
+			if (needsResearch(requireRoom(id))) {
+				if (!(await research(id, run)) || !alive()) return;
+				// Someone needs the moderator before the discussion can start.
+				if (pendingQuestion(requireRoom(id))) {
+					setFields(id, { status: "paused", pauseReason: "research" });
+					return;
+				}
+				continue;
+			}
 			const room = requireRoom(id);
 			const ids = activeMembers(room).map((m) => m.id);
 			let next: string | null = null;
@@ -275,11 +290,6 @@ async function loop(id: string, run: Run, generation: number) {
 						text: `第 ${room.round + 1} 轮`,
 						round: room.round + 1,
 					});
-					if (room.round === 0 && room.blindFirstRound)
-						system(
-							id,
-							"第 1 轮各自独立发言：大家先看不到彼此的观点，下一轮再互相回应",
-						);
 				}
 				next = run.plan.shift() ?? null;
 			}
@@ -436,7 +446,7 @@ async function runTurn(
 		const push = () => {
 			pushTimer ??= setTimeout(() => {
 				pushTimer = undefined;
-				if (run.current === sp)
+				if (run.speaking.includes(sp))
 					patchMessage(id, messageId, { text: ours().join("\n\n"), activity });
 			}, PUSH_EVERY_MS);
 		};
@@ -518,7 +528,7 @@ async function runTurn(
 			push();
 		};
 		const stream = client.subscribe({ deltas: ["text"], onEnvelope });
-		run.current = sp;
+		run.speaking.push(sp);
 		publishLive(id);
 		const timer = setTimeout(() => {
 			if (sp.turnId) void client.cancelTurn(sp.turnId).catch(() => undefined);
@@ -557,7 +567,7 @@ async function runTurn(
 			clearTimeout(pushTimer);
 			stream.close();
 			client.close();
-			if (run.current === sp) run.current = null;
+			run.speaking = run.speaking.filter((x) => x !== sp);
 			publishLive(id);
 		}
 	}
@@ -615,10 +625,36 @@ function finishMessage(
 		patchRoom(id, (room) => ({ ...room, costUsd: room.costUsd + cost }));
 }
 
+/**
+ * Everyone who still owes a brief researches at once. False when stopped
+ * part way; the briefs already done are kept and not asked for again.
+ */
+async function research(id: string, run: Run): Promise<boolean> {
+	const generation = run.generation;
+	const room = requireRoom(id);
+	const marker =
+		room.messages.find((m) => m.role === "round" && m.round === 0) ??
+		addMessage(id, { role: "round", text: "调研阶段", round: 0 });
+	const todo = researchTodo(room);
+	const ends = await Promise.all(
+		todo.map((memberId) => speak(id, run, memberId, { seen: marker.seq })),
+	);
+	if (run.generation !== generation || !getRoom(id)) return false;
+	for (const [i, end] of ends.entries()) {
+		const member = getRoom(id)?.members.find((m) => m.id === todo[i]);
+		if (end === "error" && member)
+			system(id, `「${member.nickname}」的调研没有完成，Ta 会直接参与讨论`);
+	}
+	setFields(id, { researchDone: true });
+	return true;
+}
+
 async function speak(
 	id: string,
 	run: Run,
 	memberId: string,
+	/** A research-phase brief; `seen` is where the phase began. */
+	research?: { seen: number },
 ): Promise<TurnEnd["status"] | "stopped"> {
 	const member = requireMember(id, memberId);
 	const message = addMessage(id, {
@@ -627,6 +663,7 @@ async function speak(
 		label: member.nickname,
 		text: "",
 		status: "streaming",
+		...(research ? { kind: "research" as const } : {}),
 	});
 	try {
 		const end = await runTurn(id, run, message.id, memberId, async (fresh) => {
@@ -642,9 +679,12 @@ async function speak(
 				m = requireMember(id, memberId);
 			}
 			const room = requireRoom(id);
-			const prompt = buildTurnPrompt(room, m);
+			const prompt = research
+				? buildResearchPrompt(room, m)
+				: buildTurnPrompt(room, m);
 			patchMember(id, memberId, {
-				seenSeq: seenAfterTurn(room, m, message.seq),
+				// After research it has seen nothing of the others' briefs yet.
+				seenSeq: research ? research.seen : message.seq - 1,
 				introDone: true,
 			});
 			return {
@@ -726,7 +766,7 @@ export interface NewRoom {
 	workspaceLabel: string;
 	mode: RoomMode;
 	roundsTarget: number;
-	blindFirstRound: boolean;
+	researchFirst: boolean;
 	members: NewMember[];
 }
 
@@ -767,7 +807,7 @@ export function createRoom(input: NewRoom, start: boolean): string {
 		round: 0,
 		roundsTarget: Math.max(1, Math.min(20, Math.round(input.roundsTarget))),
 		costUsd: 0,
-		blindFirstRound: input.blindFirstRound,
+		researchFirst: input.researchFirst,
 		members,
 		messages: [],
 		createdAt: now,
@@ -859,7 +899,7 @@ export function removeMember(id: string, memberId: string) {
 	if (activeMembers(room).length <= MIN_MEMBERS)
 		throw new Error(`至少要留 ${MIN_MEMBERS} 位参与者`);
 	const run = runOf(id);
-	if (run.current?.memberId === memberId)
+	if (run.speaking.some((sp) => sp.memberId === memberId))
 		throw new Error("Ta 正在发言，先停止讨论再移出");
 	const member = requireMember(id, memberId);
 	run.queue = run.queue.filter((x) => x !== memberId);
@@ -944,12 +984,12 @@ export async function stopRoom(id: string) {
 		run.queue = [];
 		run.generation++;
 		run.looping = false;
-		const current = run.current;
-		run.current = null;
-		if (current) {
-			if (current.turnId)
-				void current.client.cancelTurn(current.turnId).catch(() => undefined);
-			current.finish(null);
+		const speaking = run.speaking;
+		run.speaking = [];
+		for (const sp of speaking) {
+			if (sp.turnId)
+				void sp.client.cancelTurn(sp.turnId).catch(() => undefined);
+			sp.finish(null);
 		}
 	}
 	const room = getRoom(id);

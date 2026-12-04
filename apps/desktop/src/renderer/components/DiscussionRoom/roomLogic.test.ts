@@ -1,14 +1,16 @@
 import { expect, test } from "bun:test";
 import {
+	buildResearchPrompt,
 	buildTurnPrompt,
 	checkNickname,
+	needsResearch,
 	parseMentions,
 	pendingQuestion,
 	promptTurn,
 	type Room,
 	type RoomMember,
 	type RoomMessage,
-	seenAfterTurn,
+	researchTodo,
 	shuffleRound,
 	stripSelfPrefix,
 	topicTitle,
@@ -176,33 +178,56 @@ const roomOf = (fields: Partial<Room>): Room =>
 		...fields,
 	}) as Room;
 
-test("a blind first round hides the others' answers until round 2", () => {
+test("research briefs are written alone, then everyone gets all of them", () => {
 	const a = member("a", "青柠");
-	const b = { ...member("b", "老周"), introDone: true };
-	const messages = [
-		msg(1, "round", "第 1 轮"),
-		msg(2, "member", "我赞成换", "a", "青柠"),
-		msg(3, "user", "都说说成本"),
-		msg(4, "member", "", "b", "老周"),
-	];
-	const blind = roomOf({ blindFirstRound: true, members: [a, b], messages });
-	const fresh = buildTurnPrompt(blind, member("b", "老周"));
-	expect(fresh).toContain("独立发言");
-	expect(fresh).not.toContain("我赞成换");
-	expect(fresh).toContain("都说说成本");
-	// Seen only up to the hidden answer, so round 2 brings it.
-	expect(seenAfterTurn(blind, b, 4)).toBe(1);
-	const round2 = roomOf({
-		blindFirstRound: true,
-		round: 2,
-		members: [a, b],
-		messages: [...messages, msg(5, "round", "第 2 轮")],
+	const b = member("b", "老周");
+	const room0 = roomOf({ researchFirst: true, round: 0, members: [a, b] });
+	expect(needsResearch(room0)).toBe(true);
+	expect(needsResearch({ ...room0, researchDone: true })).toBe(false);
+	expect(needsResearch(roomOf({}))).toBe(false);
+
+	const brief = buildResearchPrompt(room0, b);
+	expect(brief).toContain("话题：要不要换 JWT");
+	expect(brief).toContain("（你是「老周」）");
+	expect(brief).toContain("调研简报");
+	expect(brief).toContain("请主持人补充");
+
+	const research = (seq: number, id: string, nick: string, text: string) => ({
+		...msg(seq, "member", text, id, nick),
+		kind: "research" as const,
+		round: 0,
 	});
-	expect(buildTurnPrompt(round2, { ...b, seenSeq: 1 })).toContain("我赞成换");
-	// Not blind: everything before the speaker's own message is seen.
-	const open = roomOf({ members: [a, b], messages });
-	expect(buildTurnPrompt(open, member("b", "老周"))).toContain("我赞成换");
-	expect(seenAfterTurn(open, b, 4)).toBe(3);
+	const messages = [
+		{ ...msg(1, "round", "调研阶段"), round: 0 },
+		research(2, "a", "青柠", "A 查到的事实"),
+		research(3, "b", "老周", "B 查到的事实"),
+		msg(4, "user", "补充：用的是 Redis 存 session"),
+		msg(5, "round", "第 1 轮"),
+		{ ...msg(6, "member", "", "b", "老周"), status: "streaming" as const },
+	];
+	const after = roomOf({
+		researchFirst: true,
+		researchDone: true,
+		members: [a, b],
+		messages,
+	});
+	const first = buildTurnPrompt(after, { ...b, introDone: true, seenSeq: 1 });
+	expect(first).toContain("调研结束");
+	expect(first).toContain("【青柠 · 调研简报】：A 查到的事实");
+	expect(first).toContain("用的是 Redis");
+	expect(first).not.toContain("B 查到的事实");
+	expect(first).toContain("发言要求");
+
+	// A failed brief is still owed; a finished one isn't.
+	const failed = { ...research(3, "b", "老周", ""), status: "error" as const };
+	expect(
+		researchTodo(
+			roomOf({
+				members: [a, b],
+				messages: [messages[1], failed] as RoomMessage[],
+			}),
+		),
+	).toEqual(["b"]);
 });
 
 test("the rest of a round is rebuilt from the record; failures don't count", () => {
