@@ -19,6 +19,7 @@ export function DashboardSidebarSectionContextMenu({
 	onHide,
 	onNew,
 	onOpenTabs,
+	onOpenSplit,
 	children,
 }: DashboardSidebarSectionContextMenuProps) {
 	return (
@@ -38,6 +39,7 @@ export function DashboardSidebarSectionContextMenu({
 					onDelete={onDelete}
 					onNew={onNew}
 					onOpenTabs={onOpenTabs}
+					onOpenSplit={onOpenSplit}
 				/>
 			</ContextMenuContent>
 		</ContextMenu>

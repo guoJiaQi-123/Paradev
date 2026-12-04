@@ -3,6 +3,7 @@ import {
 	createWorkspaceStore,
 	type WorkspaceState,
 } from "@superset/panes";
+import { rowTab } from "renderer/lib/pane-row-tab";
 import type {
 	ChatPaneData,
 	PaneViewerData,
@@ -117,14 +118,28 @@ export function appendLaunchesToPaneLayout({
 		initialState: existing ?? EMPTY_STATE,
 	});
 
+	// Several chats from one create (a model battle) share one tab, side by
+	// side, so their answers can be read together.
+	const chats = launches.filter((launch) => launch.pane.kind === "chat-v3");
+	const grouped = chats.length >= 2 ? new Set(chats) : null;
 	let firstTabId: string | null = null;
-	for (const [index, launch] of launches.entries()) {
+	if (grouped) {
+		const tab = rowTab(
+			chats.map((launch) => launch.pane),
+			"模型对战",
+		);
+		store.getState().insertTab({ tab });
+		firstTabId = tab.id;
+	}
+	for (const [index, launch] of launches
+		.filter((launch) => !grouped?.has(launch))
+		.entries()) {
 		store.getState().addTab({
 			...(launch.label ? { titleOverride: launch.label } : {}),
-			focus: index === 0,
+			focus: index === 0 && !firstTabId,
 			panes: [launch.pane],
 		});
-		if (index === 0) firstTabId = store.getState().activeTabId;
+		if (!firstTabId) firstTabId = store.getState().activeTabId;
 	}
 	if (firstTabId) store.getState().setActiveTab(firstTabId);
 

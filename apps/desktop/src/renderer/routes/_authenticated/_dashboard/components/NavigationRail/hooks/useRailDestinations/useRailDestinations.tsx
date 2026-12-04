@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import { FEATURE_FLAGS } from "@superset/shared/constants";
 import { useFeatureFlagEnabled } from "posthog-js/react";
 import type { ComponentType } from "react";
-import { LuSwords } from "react-icons/lu";
 import { PiChatsCircle, PiClockClockwise } from "react-icons/pi";
 import {
 	TbBook2,
@@ -85,13 +84,7 @@ export function useRailDestinations(
 			isActive: navigation.isDiscussionOpen,
 			onClick: navigation.openDiscussion,
 		},
-		{
-			id: "arena",
-			label: "模型对战",
-			icon: LuSwords,
-			isActive: navigation.isArenaOpen,
-			onClick: navigation.openArena,
-		},
+
 		{
 			id: "chat",
 			label: t({ message: "Chat" }),

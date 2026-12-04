@@ -25,7 +25,16 @@ import type { UseUploadAttachmentsApi } from "../useUploadAttachments";
 import { resolveNames } from "./resolveNames";
 import { launchEffort } from "./utils/launchEffort";
 
+/** One model in a battle: the same prompt goes to each, side by side in one tab. */
+export interface BattleLaunch {
+	agent: string;
+	presetId: string | null;
+	model: string | null;
+}
+
 interface Overrides {
+	/** Two or more: launch each instead of the picked agent. Device hosts only. */
+	battle?: BattleLaunch[];
 	cloudEnvironmentId?: string;
 	cloudPrompt?: (typed: string) => string;
 	ignoreDraft?: boolean;
@@ -301,7 +310,12 @@ export function useSubmitWorkspace(
 				linkedPR !== null ||
 				linkedIssues.length > 0 ||
 				attachmentIds.length > 0;
-			const wantAgent = selectedAgent !== "none" && hasAnyContext;
+			const battle =
+				overrides?.battle && overrides.battle.length >= 2
+					? overrides.battle
+					: null;
+			const wantAgent =
+				(battle !== null || selectedAgent !== "none") && hasAnyContext;
 
 			const finalPrompt = wantAgent
 				? await promptContext.build({
@@ -313,24 +327,38 @@ export function useSubmitWorkspace(
 				: null;
 
 			const openAsChat =
-				wantAgent && (await resolveOpenAsChat(selectedPresetId));
-			const agents = wantAgent
-				? [
-						{
-							agent: selectedAgent,
-							prompt: finalPrompt ?? "",
-							attachmentIds:
-								attachmentIds.length > 0 ? attachmentIds : undefined,
-							model: selectedModel ?? undefined,
-							effort: launchEffort(selectedEffort, {
-								openAsChat,
-								hostLaunchesChatWithEffort,
-							}),
-							mode: selectedMode ?? undefined,
-							...(openAsChat ? { surface: "chat" as const } : {}),
-						},
-					]
-				: undefined;
+				wantAgent &&
+				(await resolveOpenAsChat(battle?.[0]?.presetId ?? selectedPresetId));
+			const agents = !wantAgent
+				? undefined
+				: battle
+					? await Promise.all(
+							battle.map(async (entry) => ({
+								agent: entry.agent,
+								prompt: finalPrompt ?? "",
+								attachmentIds:
+									attachmentIds.length > 0 ? attachmentIds : undefined,
+								model: entry.model ?? undefined,
+								...((await resolveOpenAsChat(entry.presetId))
+									? { surface: "chat" as const }
+									: {}),
+							})),
+						)
+					: [
+							{
+								agent: selectedAgent,
+								prompt: finalPrompt ?? "",
+								attachmentIds:
+									attachmentIds.length > 0 ? attachmentIds : undefined,
+								model: selectedModel ?? undefined,
+								effort: launchEffort(selectedEffort, {
+									openAsChat,
+									hostLaunchesChatWithEffort,
+								}),
+								mode: selectedMode ?? undefined,
+								...(openAsChat ? { surface: "chat" as const } : {}),
+							},
+						];
 
 			// PR path supplies a name (PR title) so the in-flight UI has
 			// something to show immediately. Branch path leaves both `name`
@@ -347,7 +375,9 @@ export function useSubmitWorkspace(
 				: !wantAgent && trimmedPrompt
 					? trimmedPrompt
 					: undefined;
-			const namingAgent = openAsChat ? selectedAgent : undefined;
+			const namingAgent = openAsChat
+				? (battle?.[0]?.agent ?? selectedAgent)
+				: undefined;
 			const workspaceId = crypto.randomUUID();
 			const folderTag = sidebarFolderTag(
 				draft.sidebarFolder,

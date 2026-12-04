@@ -93,6 +93,7 @@ import {
 	MODEL_STORAGE_KEY,
 	type WorkspaceCreateAgent,
 } from "../DashboardNewWorkspaceForm/PromptGroup/types";
+import { type BattleChoice, BattlePicker } from "./components/BattlePicker";
 import { NewWorkspaceSlogan } from "./components/NewWorkspaceSlogan/NewWorkspaceSlogan";
 import { SamplePrompts } from "./components/SamplePrompts";
 import { PROMPT_PLACEHOLDERS } from "./components/SamplePrompts/constants";
@@ -1028,6 +1029,36 @@ export function NewWorkspaceScreen({
 	);
 
 	const isStarting = isCreating || isCreatingProjectEnvironment;
+	const [battle, setBattle] = useState<BattleChoice[]>([]);
+	// Cloud creates take one agent; a pick whose agent left the host drops out.
+	const battleChoices = isCloudHost
+		? []
+		: battle.filter((choice) =>
+				agentConfigs.some((agent) => agent.id === choice.agentId),
+			);
+	const isBattle = battleChoices.length >= 2;
+	const battleModelsOf = useCallback(
+		(agentId: string) => {
+			const agent = agentConfigs.find((candidate) => candidate.id === agentId);
+			return (
+				catalogs[agentId]?.models ??
+				(agent
+					? getAgentModelSupport(launchPresetIdOf(agent))?.models
+					: null) ??
+				[]
+			);
+		},
+		[agentConfigs, catalogs],
+	);
+	const battlePicker = !isCloudHost && agentConfigs.length > 0 && (
+		<BattlePicker
+			agents={agentConfigs}
+			modelsOf={battleModelsOf}
+			value={battleChoices}
+			onChange={setBattle}
+		/>
+	);
+
 	const handleSubmit = useCallback(() => {
 		if (isStarting) return;
 		if (needsSetup) {
@@ -1051,10 +1082,33 @@ export function NewWorkspaceScreen({
 			});
 			return;
 		}
+		if (isBattle) {
+			if (isPromptEmpty) {
+				toast.error("对战要先写好任务");
+				return;
+			}
+			void createWorkspace({
+				battle: battleChoices.map((choice) => {
+					const agent = agentConfigs.find((a) => a.id === choice.agentId);
+					return {
+						agent: choice.agentId,
+						presetId: agent ? launchPresetIdOf(agent) : null,
+						model: choice.modelId,
+					};
+				}),
+			}).then((started) => {
+				if (started) setBattle([]);
+			});
+			return;
+		}
 		void createWorkspace();
 	}, [
 		activeHostUrl,
+		agentConfigs,
+		battleChoices,
 		createWorkspace,
+		isBattle,
+		isPromptEmpty,
 		isStarting,
 		setupPlan,
 		runEnvironmentSetup,
@@ -1373,11 +1427,12 @@ export function NewWorkspaceScreen({
 						/>
 						<div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
 							<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-								{modePicker}
+								{!isBattle && modePicker}
 							</div>
 							<div className="flex shrink-0 items-center gap-1.5">
 								{setupButton}
-								{agentSwitcher && (
+								{battlePicker}
+								{agentSwitcher && !isBattle && (
 									<ModelPicker
 										agentSwitcher={agentSwitcher}
 										configOptions={launchOptions}
@@ -1462,17 +1517,20 @@ export function NewWorkspaceScreen({
 						mentionProviders={mentionProviders}
 						pending={isStarting}
 						placeholder={promptPlaceholder}
-						toolbar={modePicker}
+						toolbar={isBattle ? null : modePicker}
 						toolbarEnd={
-							agentSwitcher && (
-								<ModelPicker
-									agentSwitcher={agentSwitcher}
-									configOptions={launchOptions}
-									onOpenChange={setModelPickerOpen}
-									onSelect={selectLaunchOption}
-									open={modelPickerOpen}
-								/>
-							)
+							<>
+								{battlePicker}
+								{agentSwitcher && !isBattle && (
+									<ModelPicker
+										agentSwitcher={agentSwitcher}
+										configOptions={launchOptions}
+										onOpenChange={setModelPickerOpen}
+										onSelect={selectLaunchOption}
+										open={modelPickerOpen}
+									/>
+								)}
+							</>
 						}
 					/>
 					<div className="mt-2 flex items-center justify-between gap-2">

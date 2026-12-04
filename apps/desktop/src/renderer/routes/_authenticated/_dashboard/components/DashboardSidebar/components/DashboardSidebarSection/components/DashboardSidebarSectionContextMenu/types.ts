@@ -9,6 +9,8 @@ export interface DashboardSidebarSectionActionsProps {
 	onNew?: { label: string; run: () => void };
 	/** Open every member as a session tab. Absent for an empty folder. */
 	onOpenTabs?: () => void;
+	/** Show the members side by side. Absent for fewer than two. */
+	onOpenSplit?: () => void;
 }
 
 export type SectionActionsMenuKind = "context" | "dropdown";

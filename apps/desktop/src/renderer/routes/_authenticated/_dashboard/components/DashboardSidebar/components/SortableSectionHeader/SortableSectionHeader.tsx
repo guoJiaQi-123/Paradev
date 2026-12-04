@@ -8,6 +8,7 @@ import { LuPlus } from "react-icons/lu";
 import { useOpenNewInSidebarFolder } from "renderer/hooks/useOpenNewWorkspace";
 import { useUserPreferences } from "renderer/hooks/useUserPreferences";
 import { useDashboardSidebarSectionRename } from "renderer/routes/_authenticated/_dashboard/components/DashboardSidebar/components/DashboardSidebarSectionRenameContext";
+import { MAX_SPLIT_COLUMNS } from "renderer/routes/_authenticated/_dashboard/components/SessionTabs/sessionSplit";
 import { useSessionTabsStore } from "renderer/routes/_authenticated/_dashboard/stores/sessionTabsStore";
 import { navigateToWorkspace } from "renderer/routes/_authenticated/_dashboard/utils/workspace-navigation";
 import { parseSidebarFolderKey } from "renderer/routes/_authenticated/utils/workspaceTagFolders";
@@ -84,6 +85,17 @@ export function SortableSectionHeader({
 				void navigateToWorkspace(firstMember.id, navigate);
 			}
 		: undefined;
+	const memberIds = section.workspaces.map((workspace) => workspace.id);
+	const onOpenSplit =
+		memberIds.length >= 2
+			? () => {
+					useSessionTabsStore.getState().open(memberIds);
+					void navigate({
+						to: "/sessions-split",
+						search: { ids: memberIds.slice(0, MAX_SPLIT_COLUMNS).join(",") },
+					});
+				}
+			: undefined;
 	const {
 		attributes,
 		listeners,
@@ -138,6 +150,7 @@ export function SortableSectionHeader({
 				onHide={onHide}
 				onNew={onNew}
 				onOpenTabs={onOpenTabs}
+				onOpenSplit={onOpenSplit}
 			>
 				<DashboardSidebarGroupHeader
 					label={
@@ -191,6 +204,7 @@ export function SortableSectionHeader({
 								onHide={onHide}
 								onNew={onNew}
 								onOpenTabs={onOpenTabs}
+								onOpenSplit={onOpenSplit}
 							/>
 						</>
 					}

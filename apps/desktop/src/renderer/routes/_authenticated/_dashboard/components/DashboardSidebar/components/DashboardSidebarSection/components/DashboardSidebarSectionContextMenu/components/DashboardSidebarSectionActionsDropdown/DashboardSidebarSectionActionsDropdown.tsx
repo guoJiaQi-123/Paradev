@@ -16,6 +16,7 @@ export function DashboardSidebarSectionActionsDropdown({
 	onHide,
 	onNew,
 	onOpenTabs,
+	onOpenSplit,
 }: DashboardSidebarSectionActionsProps) {
 	const { t } = useLingui();
 	return (
@@ -50,6 +51,7 @@ export function DashboardSidebarSectionActionsDropdown({
 					onDelete={onDelete}
 					onNew={onNew}
 					onOpenTabs={onOpenTabs}
+					onOpenSplit={onOpenSplit}
 				/>
 			</DropdownMenuContent>
 		</DropdownMenu>

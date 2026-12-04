@@ -135,4 +135,34 @@ describe("appendLaunchesToPaneLayout", () => {
 
 		expect(state.tabs).toHaveLength(0);
 	});
+
+	it("puts a model battle's chats side by side in one selected tab", () => {
+		const chat = (n: number) => ({
+			ok: true as const,
+			kind: "terminal" as const,
+			sessionId: `terminal-${n}`,
+			label: `Model ${n}`,
+			chatSessionId: `chat-${n}`,
+			chatAgentId: "claude",
+		});
+		const state = appendLaunchesToPaneLayout({
+			existing: undefined,
+			terminals: [{ terminalId: "setup-1", label: "Workspace Setup" }],
+			agents: [chat(1), chat(2), chat(3)],
+		});
+
+		const [battleTab, setupTab] = state.tabs;
+		expect(state.tabs).toHaveLength(2);
+		expect(battleTab?.titleOverride).toBe("模型对战");
+		expect(state.activeTabId).toBe(battleTab?.id ?? "");
+		expect(setupTab?.titleOverride).toBe("Workspace Setup");
+		const sessions = Object.values(battleTab?.panes ?? {}).map(
+			(pane) => (pane.data as { sessionId: string }).sessionId,
+		);
+		expect(sessions).toEqual(["chat-1", "chat-2", "chat-3"]);
+		expect(battleTab?.layout).toMatchObject({
+			type: "split",
+			direction: "horizontal",
+		});
+	});
 });

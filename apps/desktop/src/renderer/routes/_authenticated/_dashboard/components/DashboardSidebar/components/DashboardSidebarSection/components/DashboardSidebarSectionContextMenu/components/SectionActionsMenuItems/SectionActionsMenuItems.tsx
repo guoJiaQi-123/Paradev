@@ -15,6 +15,7 @@ import {
 } from "@superset/ui/dropdown-menu";
 import { HiCheck } from "react-icons/hi2";
 import {
+	LuColumns3,
 	LuEyeOff,
 	LuPalette,
 	LuPanelTop,
@@ -45,6 +46,7 @@ export function SectionActionsMenuItems({
 	onHide,
 	onNew,
 	onOpenTabs,
+	onOpenSplit,
 }: SectionActionsMenuItemsProps) {
 	const { t } = useLingui();
 	const selectedValue = color ?? PROJECT_COLOR_DEFAULT;
@@ -165,7 +167,18 @@ export function SectionActionsMenuItems({
 						),
 					})
 				: null}
-			{onNew || onOpenTabs ? separator : null}
+			{onOpenSplit
+				? renderItem({
+						onSelect: onOpenSplit,
+						children: (
+							<>
+								<LuColumns3 className={iconClassName} />
+								全部同屏打开
+							</>
+						),
+					})
+				: null}
+			{onNew || onOpenTabs || onOpenSplit ? separator : null}
 			{renderItem({
 				onSelect: onRename,
 				children: (
