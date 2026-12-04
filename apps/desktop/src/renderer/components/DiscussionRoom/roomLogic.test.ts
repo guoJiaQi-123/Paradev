@@ -3,6 +3,7 @@ import {
 	buildTurnPrompt,
 	checkNickname,
 	parseMentions,
+	promptTurn,
 	type Room,
 	type RoomMember,
 	type RoomMessage,
@@ -114,4 +115,39 @@ test("a long topic is titled by its first line", () => {
 	expect(topicTitle("要不要换 JWT？")).toBe("要不要换 JWT？");
 	expect(topicTitle("话题：")).toBe("话题：");
 	expect(topicTitle("   ")).toBe("");
+});
+
+// The event order a real Devbox session produced for a speaker's first turn.
+test("a prompt's turn is followed through its placeholder and only ends when it finishes", () => {
+	const turnOf = new Map<string, string>();
+	const turns = new Map<
+		string,
+		{ status: "running" | "completed" | "failed" | "interrupted" }
+	>();
+	let known: string | null = null;
+	const step = () => {
+		const r = promptTurn("prompt", turnOf, turns, known);
+		known = r.turnId;
+		return r;
+	};
+
+	// Queued while the session starts: filed under a placeholder turn.
+	turnOf.set("prompt", "placeholder");
+	expect(step()).toEqual({ turnId: "placeholder", finished: null });
+	// The real turn starts (its "running" event comes first), then the
+	// prompt is re-sent under it.
+	turns.set("real", { status: "running" });
+	expect(step().finished).toBeNull();
+	turnOf.set("prompt", "real");
+	expect(step()).toEqual({ turnId: "real", finished: null });
+	// Progress events are not an end; completion is.
+	turns.set("real", { status: "running" });
+	expect(step().finished).toBeNull();
+	turns.set("real", { status: "completed" });
+	expect(step()).toEqual({ turnId: "real", finished: { status: "completed" } });
+	// Before the prompt is acknowledged nothing is known.
+	expect(promptTurn(null, turnOf, turns, null)).toEqual({
+		turnId: null,
+		finished: null,
+	});
 });

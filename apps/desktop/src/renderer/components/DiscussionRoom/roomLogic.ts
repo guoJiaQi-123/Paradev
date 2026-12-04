@@ -253,3 +253,24 @@ export function topicTitle(topic: string): string {
 		first.replace(/^(讨论主题|讨论话题|话题|主题)\s*[:：]\s*/, "") || first
 	);
 }
+
+interface TurnLike {
+	status: "running" | "completed" | "failed" | "interrupted";
+}
+
+/**
+ * The turn a sent prompt runs in, and that turn once it has finished.
+ * Re-read on every event: a prompt queued while the session starts is filed
+ * under a placeholder turn first, then re-sent under the real one. A turn
+ * event saying "running" is progress, not an end.
+ */
+export function promptTurn<T extends TurnLike>(
+	promptItemId: string | null,
+	turnOf: ReadonlyMap<string, string>,
+	turns: ReadonlyMap<string, T>,
+	known: string | null,
+): { turnId: string | null; finished: T | null } {
+	const turnId = (promptItemId && turnOf.get(promptItemId)) || known;
+	const turn = turnId ? turns.get(turnId) : undefined;
+	return { turnId, finished: turn && turn.status !== "running" ? turn : null };
+}

@@ -24,6 +24,7 @@ import {
 	MAX_MEMBERS,
 	MIN_MEMBERS,
 	parseMentions,
+	promptTurn,
 	type Room,
 	type RoomMember,
 	type RoomMessage,
@@ -386,7 +387,7 @@ async function runTurn(
 		});
 		const texts = new Map<string, string>(); // agent_message id -> text
 		const turnOf = new Map<string, string>(); // item id -> turn id
-		const ended = new Map<string, Turn>();
+		const turns = new Map<string, Turn>(); // latest event per turn
 		const kinds = new Map<string, string>(); // tool_call id -> tool kind
 		let promptItemId: string | null = null;
 		let usedTools = false;
@@ -416,11 +417,14 @@ async function runTurn(
 			}, PUSH_EVERY_MS);
 		};
 		const settle = () => {
-			// Re-read every time: a prompt queued while the session starts is
-			// first filed under a placeholder turn, then re-sent under the real one.
-			if (promptItemId) sp.turnId = turnOf.get(promptItemId) ?? sp.turnId;
+			const { turnId, finished: turn } = promptTurn(
+				promptItemId,
+				turnOf,
+				turns,
+				sp.turnId,
+			);
+			sp.turnId = turnId;
 			if (sp.turnId) turnKnown();
-			const turn = sp.turnId ? ended.get(sp.turnId) : undefined;
 			if (!turn) return;
 			const parts = ours();
 			// After looking at files the last message is the speech; the ones
@@ -444,7 +448,7 @@ async function runTurn(
 		const onEnvelope = (envelope: Envelope) => {
 			if (isDurableEnvelope(envelope)) {
 				const event = envelope.event;
-				if (event.type === "turn") ended.set(event.turn.id, event.turn);
+				if (event.type === "turn") turns.set(event.turn.id, event.turn);
 				else if (event.type === "item") {
 					turnOf.set(event.item.id, event.turnId);
 					if (!isKnownItem(event.item)) return;
