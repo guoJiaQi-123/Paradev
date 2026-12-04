@@ -29,8 +29,10 @@ import {
 	type RoomMember,
 	type RoomMessage,
 	type RoomMode,
+	seenAfterTurn,
 	shuffleRound,
 	stripSelfPrefix,
+	unspokenThisRound,
 } from "./roomLogic";
 
 /**
@@ -273,6 +275,11 @@ async function loop(id: string, run: Run, generation: number) {
 						text: `第 ${room.round + 1} 轮`,
 						round: room.round + 1,
 					});
+					if (room.round === 0 && room.blindFirstRound)
+						system(
+							id,
+							"第 1 轮各自独立发言：大家先看不到彼此的观点，下一轮再互相回应",
+						);
 				}
 				next = run.plan.shift() ?? null;
 			}
@@ -360,6 +367,15 @@ interface TurnEnd {
 	error?: string;
 	/** A command the room refused to run for this speaker. */
 	blocked?: string;
+	/** The session's cumulative cost at the end, when it reports one. */
+	sessionCostUsd?: number;
+}
+
+interface Prepared {
+	sessionId: string;
+	prompt: string;
+	/** The session's cumulative cost before this turn (0 for a new session). */
+	costBase: number;
 }
 
 /**
@@ -372,7 +388,7 @@ async function runTurn(
 	run: Run,
 	messageId: string,
 	memberId: string | null,
-	prepare: (fresh: boolean) => Promise<{ sessionId: string; prompt: string }>,
+	prepare: (fresh: boolean) => Promise<Prepared>,
 ): Promise<TurnEnd | null> {
 	// A stop bumps the generation; anything begun before it gives up.
 	const generation = run.generation;
@@ -385,7 +401,10 @@ async function runTurn(
 			sessionId: prepared.sessionId,
 			...wiring,
 		});
-		const texts = new Map<string, string>(); // agent_message id -> text
+		const texts = new Map<string, string>(); // item id -> streamed text
+		// Text deltas also stream reasoning; only agent messages are speech.
+		const speechIds = new Set<string>();
+		let sessionCost: number | undefined;
 		const turnOf = new Map<string, string>(); // item id -> turn id
 		const turns = new Map<string, Turn>(); // latest event per turn
 		const kinds = new Map<string, string>(); // tool_call id -> tool kind
@@ -405,7 +424,12 @@ async function runTurn(
 
 		const ours = () =>
 			[...texts]
-				.filter(([itemId]) => sp.turnId && turnOf.get(itemId) === sp.turnId)
+				.filter(
+					([itemId]) =>
+						speechIds.has(itemId) &&
+						sp.turnId &&
+						turnOf.get(itemId) === sp.turnId,
+				)
 				.map(([, text]) => text.trim())
 				.filter(Boolean);
 		let pushTimer: ReturnType<typeof setTimeout> | undefined;
@@ -440,21 +464,32 @@ async function runTurn(
 							? "interrupted"
 							: "error",
 				text,
-				costUsd: turn.usage?.costUsd,
+				costUsd:
+					turn.usage?.costUsd ??
+					(sessionCost === undefined
+						? undefined
+						: Math.max(0, sessionCost - prepared.costBase)),
 				error: turn.error?.message,
 				blocked,
+				sessionCostUsd: sessionCost,
 			});
 		};
 		const onEnvelope = (envelope: Envelope) => {
 			if (isDurableEnvelope(envelope)) {
 				const event = envelope.event;
-				if (event.type === "turn") turns.set(event.turn.id, event.turn);
-				else if (event.type === "item") {
+				if (event.type === "turn") {
+					turns.set(event.turn.id, event.turn);
+					// The session is ours alone, so its running total is ours too.
+					const total = event.turn.sessionUsage?.costUsd;
+					if (typeof total === "number")
+						sessionCost = Math.max(sessionCost ?? 0, total);
+				} else if (event.type === "item") {
 					turnOf.set(event.item.id, event.turnId);
 					if (!isKnownItem(event.item)) return;
 					const item = event.item;
 					const current = sp.turnId !== null && event.turnId === sp.turnId;
 					if (item.kind === "agent_message" && !item.parentItemId) {
+						speechIds.add(item.id);
 						if (item.text.length >= (texts.get(item.id)?.length ?? 0))
 							texts.set(item.id, item.text);
 					} else if (item.kind === "tool_call" && current) {
@@ -598,13 +633,28 @@ async function speak(
 			let m = requireMember(id, memberId);
 			if (fresh || !m.sessionId) {
 				const sessionId = await openSession(requireRoom(id), m);
-				patchMember(id, memberId, { sessionId, seenSeq: 0, introDone: false });
+				patchMember(id, memberId, {
+					sessionId,
+					seenSeq: 0,
+					introDone: false,
+					sessionCostUsd: 0,
+				});
 				m = requireMember(id, memberId);
 			}
-			const prompt = buildTurnPrompt(requireRoom(id), m);
-			patchMember(id, memberId, { seenSeq: message.seq - 1, introDone: true });
-			return { sessionId: m.sessionId as string, prompt };
+			const room = requireRoom(id);
+			const prompt = buildTurnPrompt(room, m);
+			patchMember(id, memberId, {
+				seenSeq: seenAfterTurn(room, m, message.seq),
+				introDone: true,
+			});
+			return {
+				sessionId: m.sessionId as string,
+				prompt,
+				costBase: m.sessionCostUsd ?? 0,
+			};
 		});
+		if (end?.sessionCostUsd !== undefined)
+			patchMember(id, memberId, { sessionCostUsd: end.sessionCostUsd });
 		finishMessage(id, message.id, end, member.nickname);
 		// Codex ends its whole turn when a command is refused; say why the
 		// speech is empty instead of leaving a bare "interrupted".
@@ -676,6 +726,7 @@ export interface NewRoom {
 	workspaceLabel: string;
 	mode: RoomMode;
 	roundsTarget: number;
+	blindFirstRound: boolean;
 	members: NewMember[];
 }
 
@@ -716,6 +767,7 @@ export function createRoom(input: NewRoom, start: boolean): string {
 		round: 0,
 		roundsTarget: Math.max(1, Math.min(20, Math.round(input.roundsTarget))),
 		costUsd: 0,
+		blindFirstRound: input.blindFirstRound,
 		members,
 		messages: [],
 		createdAt: now,
@@ -830,6 +882,8 @@ export function startRounds(id: string, rounds?: number) {
 				? room.round + 3
 				: room.roundsTarget;
 		run.auto = true;
+		if (run.plan.length === 0 && room.round > 0)
+			run.plan = unspokenThisRound(room);
 		setFields(id, {
 			roundsTarget: target,
 			status: "running",
@@ -841,6 +895,17 @@ export function startRounds(id: string, rounds?: number) {
 		setFields(id, { status: "running", pauseReason: null });
 	}
 	kick(id);
+}
+
+/** A failed speech again, then the rest of its round as before the failure. */
+export function retrySpeaker(id: string, memberId: string) {
+	const room = requireRoom(id);
+	const run = runOf(id);
+	if (room.mode === "random" && room.round > 0) {
+		if (run.plan.length === 0) run.plan = unspokenThisRound(room);
+		run.auto = true;
+	}
+	speakNow(id, memberId);
 }
 
 export function speakNow(id: string, memberId: string) {
@@ -916,7 +981,11 @@ export function summarize(id: string, memberId: string) {
 		try {
 			const end = await runTurn(id, run, message.id, null, async () => {
 				sessionId = await openSession(requireRoom(id), member);
-				return { sessionId, prompt: buildSummaryPrompt(requireRoom(id)) };
+				return {
+					sessionId,
+					prompt: buildSummaryPrompt(requireRoom(id)),
+					costBase: 0,
+				};
 			});
 			finishMessage(id, message.id, end, null);
 		} catch (error) {

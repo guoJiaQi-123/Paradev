@@ -42,6 +42,7 @@ import {
 	SelectValue,
 } from "@superset/ui/select";
 import { toast } from "@superset/ui/sonner";
+import { Switch } from "@superset/ui/switch";
 import { Textarea } from "@superset/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@superset/ui/toggle-group";
 import { cn } from "@superset/ui/utils";
@@ -63,6 +64,7 @@ import {
 	LuFileText,
 	LuFolderGit2,
 	LuLoaderCircle,
+	LuMessageCircleQuestion,
 	LuMessagesSquare,
 	LuPencil,
 	LuPlay,
@@ -94,6 +96,7 @@ import {
 	READ_ONLY_MODE,
 	removeMember,
 	renameMember,
+	retrySpeaker,
 	setHostResolver,
 	speakNow,
 	startRounds,
@@ -108,7 +111,9 @@ import {
 	MAX_MEMBERS,
 	MIN_MEMBERS,
 	MODERATOR,
+	moderatorExcerpt,
 	type PauseReason,
+	pendingQuestion,
 	pickNickname,
 	type Room,
 	type RoomMember,
@@ -510,6 +515,7 @@ function NewRoomDialog({
 	);
 	const [mode, setMode] = useState<RoomMode>("random");
 	const [rounds, setRounds] = useState(3);
+	const [blindFirstRound, setBlindFirstRound] = useState(true);
 	const [members, setMembers] = useState<MemberDraft[]>([]);
 
 	useEffect(() => {
@@ -585,6 +591,7 @@ function NewRoomDialog({
 					workspaceLabel: chosen.label,
 					mode,
 					roundsTarget: rounds,
+					blindFirstRound: mode === "random" && blindFirstRound,
 					members: members.map((m) => toNewMember(agents, modelsOf, m)),
 				},
 				start,
@@ -695,6 +702,26 @@ function NewRoomDialog({
 									? "每轮每人按随机顺序各说一次，到设定轮数后暂停，由你决定继续还是总结。"
 									: "由你点名请谁发言，或者让大家各说一次。"}
 							</p>
+							{mode === "random" && (
+								<div className="flex items-start gap-2 pt-1">
+									<Switch
+										id="room-blind"
+										checked={blindFirstRound}
+										onCheckedChange={setBlindFirstRound}
+										className="mt-0.5"
+									/>
+									<Label
+										htmlFor="room-blind"
+										className="block font-normal text-muted-foreground text-xs leading-relaxed"
+									>
+										<span className="font-medium text-foreground">
+											第 1 轮独立发言
+										</span>
+										：大家先各自作答、互相看不到，第 2
+										轮起再看彼此的观点互相回应。能避免所有人顺着第一个发言的人走。
+									</Label>
+								</div>
+							)}
 						</div>
 					</div>
 					<div className="space-y-2">
@@ -1000,6 +1027,12 @@ function MessageView({
 							发言被打断
 						</span>
 					)}
+					{message.status === "done" && moderatorExcerpt(message.text) && (
+						<span className="flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-px text-amber-700 text-xs dark:text-amber-300">
+							<LuMessageCircleQuestion className="size-3" />
+							提到了你
+						</span>
+					)}
 					{message.status === "done" && message.text && (
 						<button
 							type="button"
@@ -1119,6 +1152,7 @@ function RoomDetail({ room }: { room: Room }) {
 	}, [text]);
 
 	const title = topicTitle(room.topic) || room.topic;
+	const question = pendingQuestion(room);
 	const hasMoreTopic = room.topic.trim() !== title;
 
 	return (
@@ -1334,7 +1368,7 @@ function RoomDetail({ room }: { room: Room }) {
 								canRetry={!busy && m.id === lastFailed?.id}
 								onRetry={() =>
 									m.memberId &&
-									act(() => speakNow(room.id, m.memberId as string))
+									act(() => retrySpeaker(room.id, m.memberId as string))
 								}
 							/>
 						))}
@@ -1446,6 +1480,20 @@ function RoomDetail({ room }: { room: Room }) {
 							</>
 						)}
 					</div>
+					{question && (
+						<div className="mb-2 flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+							<LuMessageCircleQuestion className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+							<p className="min-w-0 break-words">
+								<span className="font-medium">
+									「{question.message.label}」在问你：
+								</span>
+								{question.excerpt}
+								<span className="text-muted-foreground">
+									（直接在下面回复，大家下次发言都会看到）
+								</span>
+							</p>
+						</div>
+					)}
 					{!busy && room.status === "paused" && room.pauseReason && (
 						<p className="mb-2 text-muted-foreground text-xs">
 							{PAUSE_HINT[room.pauseReason]}
@@ -1574,6 +1622,15 @@ function RoomRow({
 				<span className="min-w-0 flex-1 truncate font-medium text-sm">
 					{topicTitle(room.topic)}
 				</span>
+				{pendingQuestion(room) && (
+					<span
+						className="flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300"
+						title="有参与者在问你，进去回复一下"
+					>
+						<LuMessageCircleQuestion className="size-3" />
+						在问你
+					</span>
+				)}
 				<StatusBadge room={room} />
 			</div>
 			<div className="mt-1.5 flex items-center gap-2">

@@ -54,6 +54,8 @@ export interface RoomMember {
 	sessionId: string | null;
 	/** Last message seq it has been sent; it is sent what came after. */
 	seenSeq: number;
+	/** The session's cumulative cost the last time it reported one. */
+	sessionCostUsd?: number;
 	/** False until its session has been given the opening brief. */
 	introDone: boolean;
 	removed: boolean;
@@ -90,6 +92,8 @@ export type Room = {
 	round: number;
 	roundsTarget: number;
 	costUsd: number;
+	/** Round 1 is blind: nobody sees the others' first answers. */
+	blindFirstRound?: boolean;
 	members: RoomMember[];
 	messages: RoomMessage[];
 	createdAt: number;
@@ -173,14 +177,18 @@ export function buildTurnPrompt(room: Room, member: RoomMember): string {
 	const me = member.nickname;
 	// Its own words are left out (its session remembers them), except when it
 	// starts over in a new session and needs the whole record again.
+	const blind = isBlindTurn(room);
 	const history = formatTranscript(
 		room.messages.filter(
 			(m) =>
 				m.seq > member.seenSeq &&
 				m.role !== "summary" &&
-				(m.memberId !== member.id || !member.introDone),
+				(m.memberId !== member.id || !member.introDone) &&
+				!(blind && hiddenInBlindRound(m, member)),
 		),
 	);
+	const blindNote =
+		"这一轮是独立发言：你看不到其他人这一轮的观点，请直接给出你自己的完整判断；下一轮起会看到大家的发言，再互相回应。";
 	if (!member.introDone) {
 		const names = activeMembers(room)
 			.map((m) => `「${m.nickname}」`)
@@ -192,14 +200,91 @@ export function buildTurnPrompt(room: Room, member: RoomMember): string {
 			"讨论涉及的代码就在当前工作目录里，需要时可以打开文件查看来支撑你的观点。注意：这里只能读文件，不能运行任何命令或脚本（会被直接拒绝，你的发言也会因此中断），也不能修改文件；拿不到的信息就直接说明，请主持人补充。",
 			"",
 			RULES,
+			...(blind ? ["", blindNote] : []),
 			"",
 			history ? `目前的讨论记录：\n\n${history}\n` : "讨论刚开始。\n",
 			`现在请「${me}」发言。`,
 		].join("\n");
 	}
+	if (blind)
+		return `${blindNote}${history ? `\n\n上次你发言之后的讨论：\n\n${history}` : ""}\n\n请「${me}」发言。`;
 	if (history)
 		return `上次你发言之后的讨论：\n\n${history}\n\n现在请「${me}」继续发言。`;
 	return `（你上次发言之后没有新的发言。）请「${me}」继续发言或补充。`;
+}
+
+/** Round 1 of a blind room: speakers answer without seeing each other. */
+export function isBlindTurn(room: Room): boolean {
+	return (
+		room.blindFirstRound === true && room.mode === "random" && room.round === 1
+	);
+}
+
+function hiddenInBlindRound(m: RoomMessage, member: RoomMember): boolean {
+	return m.role === "member" && m.round === 1 && m.memberId !== member.id;
+}
+
+/**
+ * What a speaker has seen once its turn's prompt is out. Normally everything
+ * before its message; in a blind round, only up to the first answer it was
+ * not shown, so the next round's prompt carries the answers it missed.
+ */
+export function seenAfterTurn(
+	room: Room,
+	member: RoomMember,
+	messageSeq: number,
+): number {
+	if (!isBlindTurn(room)) return messageSeq - 1;
+	const hidden = room.messages.find(
+		(m) => m.seq < messageSeq && hiddenInBlindRound(m, member),
+	);
+	return hidden ? hidden.seq - 1 : messageSeq - 1;
+}
+
+/**
+ * Who still has to speak this round, from the record (the in-memory round
+ * plan is gone after a restart). A failed speech doesn't count as a turn.
+ */
+export function unspokenThisRound(room: Room): string[] {
+	const spoke = new Set(
+		room.messages
+			.filter(
+				(m) =>
+					m.role === "member" && m.round === room.round && m.status !== "error",
+			)
+			.map((m) => m.memberId),
+	);
+	return activeMembers(room)
+		.map((m) => m.id)
+		.filter((id) => !spoke.has(id));
+}
+
+/**
+ * The latest speech asking the moderator for something, if the moderator
+ * hasn't said anything since. Participants are told to ask the moderator
+ * for what they can't read.
+ */
+export function pendingQuestion(
+	room: Room,
+): { message: RoomMessage; excerpt: string } | null {
+	for (let i = room.messages.length - 1; i >= 0; i--) {
+		const m = room.messages[i];
+		if (!m || m.role === "user") return null;
+		if (m.role !== "member" || m.status !== "done") continue;
+		const excerpt = moderatorExcerpt(m.text);
+		if (excerpt) return { message: m, excerpt };
+	}
+	return null;
+}
+
+/** The sentence of a speech that addresses the moderator, or null. */
+export function moderatorExcerpt(text: string): string | null {
+	const sentence = text
+		.split(/(?<=[。！？?!；;\n])/)
+		.map((part) => part.trim())
+		.find((part) => part.includes(MODERATOR));
+	if (!sentence) return null;
+	return sentence.length > 80 ? `${sentence.slice(0, 80)}…` : sentence;
 }
 
 export function buildSummaryPrompt(room: Room): string {

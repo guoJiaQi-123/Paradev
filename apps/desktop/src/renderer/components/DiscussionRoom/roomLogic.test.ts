@@ -3,13 +3,16 @@ import {
 	buildTurnPrompt,
 	checkNickname,
 	parseMentions,
+	pendingQuestion,
 	promptTurn,
 	type Room,
 	type RoomMember,
 	type RoomMessage,
+	seenAfterTurn,
 	shuffleRound,
 	stripSelfPrefix,
 	topicTitle,
+	unspokenThisRound,
 } from "./roomLogic";
 
 const member = (id: string, nickname: string): RoomMember => ({
@@ -150,4 +153,99 @@ test("a prompt's turn is followed through its placeholder and only ends when it 
 		turnId: null,
 		finished: null,
 	});
+});
+
+const roomOf = (fields: Partial<Room>): Room =>
+	({
+		id: "r",
+		topic: "要不要换 JWT",
+		workspaceId: "w",
+		hostId: "h",
+		organizationId: "o",
+		workspaceLabel: "w",
+		mode: "random",
+		status: "running",
+		pauseReason: null,
+		round: 1,
+		roundsTarget: 3,
+		costUsd: 0,
+		members: [],
+		messages: [],
+		createdAt: 0,
+		updatedAt: 0,
+		...fields,
+	}) as Room;
+
+test("a blind first round hides the others' answers until round 2", () => {
+	const a = member("a", "青柠");
+	const b = { ...member("b", "老周"), introDone: true };
+	const messages = [
+		msg(1, "round", "第 1 轮"),
+		msg(2, "member", "我赞成换", "a", "青柠"),
+		msg(3, "user", "都说说成本"),
+		msg(4, "member", "", "b", "老周"),
+	];
+	const blind = roomOf({ blindFirstRound: true, members: [a, b], messages });
+	const fresh = buildTurnPrompt(blind, member("b", "老周"));
+	expect(fresh).toContain("独立发言");
+	expect(fresh).not.toContain("我赞成换");
+	expect(fresh).toContain("都说说成本");
+	// Seen only up to the hidden answer, so round 2 brings it.
+	expect(seenAfterTurn(blind, b, 4)).toBe(1);
+	const round2 = roomOf({
+		blindFirstRound: true,
+		round: 2,
+		members: [a, b],
+		messages: [...messages, msg(5, "round", "第 2 轮")],
+	});
+	expect(buildTurnPrompt(round2, { ...b, seenSeq: 1 })).toContain("我赞成换");
+	// Not blind: everything before the speaker's own message is seen.
+	const open = roomOf({ members: [a, b], messages });
+	expect(buildTurnPrompt(open, member("b", "老周"))).toContain("我赞成换");
+	expect(seenAfterTurn(open, b, 4)).toBe(3);
+});
+
+test("the rest of a round is rebuilt from the record; failures don't count", () => {
+	const members = [
+		member("a", "青柠"),
+		member("b", "老周"),
+		member("c", "北辰"),
+	];
+	const failed = {
+		...msg(2, "member", "", "b", "老周"),
+		status: "error" as const,
+	};
+	const room = roomOf({
+		members,
+		messages: [
+			msg(1, "round", "第 1 轮"),
+			failed,
+			msg(3, "member", "好", "c", "北辰"),
+		],
+	});
+	expect(unspokenThisRound(room)).toEqual(["a", "b"]);
+	expect(unspokenThisRound({ ...room, round: 2 })).toEqual(["a", "b", "c"]);
+});
+
+test("a question to the moderator is flagged until the moderator speaks", () => {
+	const asks = msg(
+		2,
+		"member",
+		"我同意分阶段。工作目录里没找到 schema 文件，请主持人给路径。其余没意见",
+		"a",
+		"青柠",
+	);
+	const room = roomOf({ messages: [msg(1, "round", "第 1 轮"), asks] });
+	expect(pendingQuestion(room)?.excerpt).toBe(
+		"工作目录里没找到 schema 文件，请主持人给路径。",
+	);
+	expect(
+		pendingQuestion({
+			...room,
+			messages: [...room.messages, msg(3, "user", "路径是 x")],
+		}),
+	).toBeNull();
+	expect(
+		pendingQuestion(roomOf({ messages: [msg(1, "member", "没问题", "a")] })),
+	).toBeNull();
 });
