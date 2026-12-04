@@ -46,6 +46,7 @@ import {
 	type OpenPage,
 	type TurnChangesSource,
 } from "../../providers/ChatPaneActionsProvider";
+import { useTabBroadcast } from "../../providers/TabBroadcastProvider";
 import { TurnFailureActionsProvider } from "../../providers/TurnFailureActionsProvider";
 import type { ChatEditRequest, ChatForkTarget } from "../../types";
 import { buildChatHandoffTranscript } from "../../utils/chatHandoffTranscript";
@@ -171,7 +172,11 @@ export function SessionView({
 	 * another worktree cannot resume the session and is told it instead.
 	 */
 	onFork?:
-		| ((target: ChatForkTarget, transcript: string, fromItemId?: string) => void)
+		| ((
+				target: ChatForkTarget,
+				transcript: string,
+				fromItemId?: string,
+		  ) => void)
 		| undefined;
 	canForkToWorktree?: boolean;
 	onEditMessage?: (request: ChatEditRequest) => void;
@@ -554,6 +559,11 @@ export function SessionView({
 		onUnsent: restoreUnsent,
 	});
 	openDraftKey.current = subagent.draftKey;
+	const broadcast = useTabBroadcast(
+		onSend,
+		subagent.onSend,
+		focusedSubagentId === null,
+	);
 	const subagentBackRef = useRef<HTMLButtonElement>(null);
 	const subagentBlocked = subagent.target?.blockedBy !== undefined;
 	const shownSubagent = useRef<{ id: string | null; blocked: boolean } | null>(
@@ -893,6 +903,7 @@ export function SessionView({
 					queue={drawerQueue}
 					ref={drawerRef}
 				/>
+				{broadcast.bar}
 				<Composer
 					presetId={presetId}
 					sessionId={client.sessionId}
@@ -912,7 +923,7 @@ export function SessionView({
 					onCancelTurn={onCancelTurn}
 					escapeGoesBack={focusedSubagentId !== null}
 					onEnterDrawer={enterDrawer}
-					onSend={subagent.onSend}
+					onSend={broadcast.send}
 					target={subagent.target}
 					onDraftBlocked={subagent.target ? onSubagentDraftBlocked : undefined}
 					onOpenHistory={onOpenHistory}

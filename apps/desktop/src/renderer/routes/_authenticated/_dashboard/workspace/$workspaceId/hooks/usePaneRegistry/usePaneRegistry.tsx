@@ -98,6 +98,10 @@ import { BrowserPane, BrowserPaneToolbar } from "./components/BrowserPane";
 import { ChangesListPane } from "./components/ChangesListPane";
 import { ChatPane } from "./components/ChatPane";
 import { ChatPaneTitle } from "./components/ChatPaneTitle";
+import {
+	BATTLE_TAB_TITLE,
+	TabBroadcastProvider,
+} from "./components/ChatSession/providers/TabBroadcastProvider";
 import { CommentPane } from "./components/CommentPane";
 import { CommentPaneHeaderExtras } from "./components/CommentPane/components/CommentPaneHeaderExtras";
 import { CommentPaneTitle } from "./components/CommentPane/components/CommentPaneTitle";
@@ -1020,13 +1024,19 @@ export function usePaneRegistry({
 						/>
 					),
 					renderPane: (ctx: RendererContext<PaneViewerData>) => (
-						<ChatPane
-							ctx={ctx}
-							onOpenDiff={onOpenDiff}
-							onOpenFile={onOpenFile}
-							onRevealPath={onRevealPath}
-							workspaceId={workspaceId}
-						/>
+						<TabBroadcastProvider
+							tabId={ctx.tab.id}
+							paneId={ctx.pane.id}
+							battle={ctx.tab.titleOverride === BATTLE_TAB_TITLE}
+						>
+							<ChatPane
+								ctx={ctx}
+								onOpenDiff={onOpenDiff}
+								onOpenFile={onOpenFile}
+								onRevealPath={onRevealPath}
+								workspaceId={workspaceId}
+							/>
+						</TabBroadcastProvider>
 					),
 					contextMenuActions: (
 						_ctx: RendererContext<PaneViewerData>,

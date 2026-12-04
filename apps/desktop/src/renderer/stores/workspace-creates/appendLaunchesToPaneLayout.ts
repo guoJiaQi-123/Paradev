@@ -4,6 +4,7 @@ import {
 	type WorkspaceState,
 } from "@superset/panes";
 import { rowTab } from "renderer/lib/pane-row-tab";
+import { BATTLE_TAB_TITLE } from "renderer/routes/_authenticated/_dashboard/workspace/$workspaceId/hooks/usePaneRegistry/components/ChatSession/providers/TabBroadcastProvider";
 import type {
 	ChatPaneData,
 	PaneViewerData,
@@ -126,7 +127,7 @@ export function appendLaunchesToPaneLayout({
 	if (grouped) {
 		const tab = rowTab(
 			chats.map((launch) => launch.pane),
-			"模型对战",
+			BATTLE_TAB_TITLE,
 		);
 		store.getState().insertTab({ tab });
 		firstTabId = tab.id;
