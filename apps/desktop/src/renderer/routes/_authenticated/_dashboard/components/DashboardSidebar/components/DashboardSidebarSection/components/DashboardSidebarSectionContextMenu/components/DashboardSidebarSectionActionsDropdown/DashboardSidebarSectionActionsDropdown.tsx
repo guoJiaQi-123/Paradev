@@ -14,6 +14,8 @@ export function DashboardSidebarSectionActionsDropdown({
 	onSetColor,
 	onDelete,
 	onHide,
+	onNew,
+	onOpenTabs,
 }: DashboardSidebarSectionActionsProps) {
 	const { t } = useLingui();
 	return (
@@ -46,6 +48,8 @@ export function DashboardSidebarSectionActionsDropdown({
 					onSetColor={onSetColor}
 					onHide={onHide}
 					onDelete={onDelete}
+					onNew={onNew}
+					onOpenTabs={onOpenTabs}
 				/>
 			</DropdownMenuContent>
 		</DropdownMenu>

@@ -14,7 +14,14 @@ import {
 	DropdownMenuSubTrigger,
 } from "@superset/ui/dropdown-menu";
 import { HiCheck } from "react-icons/hi2";
-import { LuEyeOff, LuPalette, LuPencil, LuTrash2 } from "react-icons/lu";
+import {
+	LuEyeOff,
+	LuPalette,
+	LuPanelTop,
+	LuPencil,
+	LuPlus,
+	LuTrash2,
+} from "react-icons/lu";
 import {
 	PROJECT_COLOR_DEFAULT,
 	PROJECT_COLORS,
@@ -36,6 +43,8 @@ export function SectionActionsMenuItems({
 	onSetColor,
 	onDelete,
 	onHide,
+	onNew,
+	onOpenTabs,
 }: SectionActionsMenuItemsProps) {
 	const { t } = useLingui();
 	const selectedValue = color ?? PROJECT_COLOR_DEFAULT;
@@ -129,8 +138,34 @@ export function SectionActionsMenuItems({
 		</>
 	);
 
+	const separator =
+		kind === "context" ? <ContextMenuSeparator /> : <DropdownMenuSeparator />;
+
 	return (
 		<>
+			{onNew
+				? renderItem({
+						onSelect: onNew.run,
+						children: (
+							<>
+								<LuPlus className={iconClassName} />
+								{onNew.label}
+							</>
+						),
+					})
+				: null}
+			{onOpenTabs
+				? renderItem({
+						onSelect: onOpenTabs,
+						children: (
+							<>
+								<LuPanelTop className={iconClassName} />
+								全部在标签页中打开
+							</>
+						),
+					})
+				: null}
+			{onNew || onOpenTabs ? separator : null}
 			{renderItem({
 				onSelect: onRename,
 				children: (
@@ -166,11 +201,7 @@ export function SectionActionsMenuItems({
 						),
 					})
 				: null}
-			{kind === "context" ? (
-				<ContextMenuSeparator />
-			) : (
-				<DropdownMenuSeparator />
-			)}
+			{separator}
 			{renderItem({
 				destructive: true,
 				onSelect: onDelete,

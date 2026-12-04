@@ -1,4 +1,5 @@
 export {
+	useOpenNewInSidebarFolder,
 	useOpenNewSession,
 	useOpenNewWorkspace,
 	useOpenNewWorkspaceForHost,

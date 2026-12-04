@@ -1,9 +1,15 @@
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { SESSIONS_TAG_SCOPE } from "@superset/shared/workspace-tags";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
+import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
+import { LuPlus } from "react-icons/lu";
+import { useOpenNewInSidebarFolder } from "renderer/hooks/useOpenNewWorkspace";
 import { useUserPreferences } from "renderer/hooks/useUserPreferences";
 import { useDashboardSidebarSectionRename } from "renderer/routes/_authenticated/_dashboard/components/DashboardSidebar/components/DashboardSidebarSectionRenameContext";
+import { useSessionTabsStore } from "renderer/routes/_authenticated/_dashboard/stores/sessionTabsStore";
+import { navigateToWorkspace } from "renderer/routes/_authenticated/_dashboard/utils/workspace-navigation";
 import { parseSidebarFolderKey } from "renderer/routes/_authenticated/utils/workspaceTagFolders";
 import { RenameInput } from "renderer/screens/main/components/WorkspaceSidebar/RenameInput";
 import { PROJECT_COLOR_DEFAULT } from "shared/constants/project-colors";
@@ -53,6 +59,31 @@ export function SortableSectionHeader({
 		folderKey && folderKey.projectId !== SESSIONS_TAG_SCOPE
 			? () => setTagFolderHidden(folderKey.projectId, folderKey.tag, true)
 			: undefined;
+	const openNewInFolder = useOpenNewInSidebarFolder();
+	const onNew = folderKey
+		? {
+				label:
+					folderKey.projectId === SESSIONS_TAG_SCOPE
+						? "在此分组新建会话"
+						: "在此分组新建工作区",
+				run: () =>
+					openNewInFolder({
+						scope: folderKey.projectId,
+						tag: folderKey.tag,
+						name: section.name,
+					}),
+			}
+		: undefined;
+	const navigate = useNavigate();
+	const [firstMember] = section.workspaces;
+	const onOpenTabs = firstMember
+		? () => {
+				useSessionTabsStore
+					.getState()
+					.open(section.workspaces.map((workspace) => workspace.id));
+				void navigateToWorkspace(firstMember.id, navigate);
+			}
+		: undefined;
 	const {
 		attributes,
 		listeners,
@@ -105,6 +136,8 @@ export function SortableSectionHeader({
 				onSetColor={(color) => setSectionColor(section.id, color)}
 				onDelete={() => onDelete(section.id)}
 				onHide={onHide}
+				onNew={onNew}
+				onOpenTabs={onOpenTabs}
 			>
 				<DashboardSidebarGroupHeader
 					label={
@@ -129,13 +162,37 @@ export function SortableSectionHeader({
 					indentation={indentation}
 					onToggleCollapse={() => onToggleCollapse(section.id)}
 					actions={
-						<DashboardSidebarSectionActionsDropdown
-							color={section.color}
-							onRename={startRename}
-							onSetColor={(color) => setSectionColor(section.id, color)}
-							onDelete={() => onDelete(section.id)}
-							onHide={onHide}
-						/>
+						<>
+							{onNew && (
+								<Tooltip delayDuration={500}>
+									<TooltipTrigger asChild>
+										<button
+											type="button"
+											aria-label={onNew.label}
+											onPointerDown={(event) => event.stopPropagation()}
+											onClick={(event) => {
+												event.stopPropagation();
+												onNew.run();
+											}}
+											onContextMenu={(event) => event.stopPropagation()}
+											className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground/80 transition-colors hover:bg-fill-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+										>
+											<LuPlus className="size-3.5" />
+										</button>
+									</TooltipTrigger>
+									<TooltipContent side="bottom">{onNew.label}</TooltipContent>
+								</Tooltip>
+							)}
+							<DashboardSidebarSectionActionsDropdown
+								color={section.color}
+								onRename={startRename}
+								onSetColor={(color) => setSectionColor(section.id, color)}
+								onDelete={() => onDelete(section.id)}
+								onHide={onHide}
+								onNew={onNew}
+								onOpenTabs={onOpenTabs}
+							/>
+						</>
 					}
 					{...attributes}
 					{...listeners}

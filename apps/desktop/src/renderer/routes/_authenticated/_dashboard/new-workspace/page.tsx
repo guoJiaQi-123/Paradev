@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { NewWorkspaceScreen } from "renderer/routes/_authenticated/components/DashboardNewWorkspaceModal/components/NewWorkspaceScreen";
 import { DashboardNewWorkspaceDraftProvider } from "renderer/routes/_authenticated/components/DashboardNewWorkspaceModal/DashboardNewWorkspaceDraftContext";
+import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
 
 export const Route = createFileRoute(
 	"/_authenticated/_dashboard/new-workspace/",
@@ -22,6 +24,13 @@ export const Route = createFileRoute(
  */
 function NewWorkspacePage() {
 	const { projectId, session, host } = Route.useSearch();
+	// A folder's "+" aims one visit; leaving without creating must not file
+	// a later, unrelated create into that folder.
+	useEffect(
+		() => () =>
+			useNewWorkspaceDraftStore.getState().updateDraft({ sidebarFolder: null }),
+		[],
+	);
 	return (
 		<DashboardNewWorkspaceDraftProvider onClose={() => {}}>
 			<NewWorkspaceScreen

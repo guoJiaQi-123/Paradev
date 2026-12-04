@@ -75,6 +75,9 @@ export function useDashboardNavigation() {
 		isDiscussionOpen: !!matchRoute({ to: "/discussion" }),
 		openDiscussion: () => navigate({ to: "/discussion" }),
 
+		isArenaOpen: !!matchRoute({ to: "/arena" }),
+		openArena: () => navigate({ to: "/arena" }),
+
 		isAutomationsOpen: !!matchRoute({ to: "/automations", fuzzy: true }),
 		openAutomations,
 		openFailedAutomations: () =>

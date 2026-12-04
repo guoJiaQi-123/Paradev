@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
-import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
+import {
+	sidebarFolderTag,
+	useNewWorkspaceDraftStore,
+} from "renderer/stores/new-workspace-draft";
 import {
 	DashboardNewWorkspaceDraftProvider,
 	useDashboardNewWorkspaceDraft,
@@ -39,5 +42,23 @@ describe("useDashboardNewWorkspaceDraft", () => {
 
 		act(() => result.current.closeAndResetDraft());
 		expect(useNewWorkspaceDraftStore.getState().planLinkTarget).toBeNull();
+	});
+
+	// A sidebar folder's "+" stores the folder here; submit files the new row
+	// under its tag, but only while the pick is still that folder's lane.
+	test("exposes the sidebar folder and applies it only to its own lane", () => {
+		const folder = { scope: "sessions", tag: "bad case", name: "Bad case" };
+		useNewWorkspaceDraftStore.getState().updateDraft({ sidebarFolder: folder });
+
+		const { result } = renderHook(() => useDashboardNewWorkspaceDraft(), {
+			wrapper,
+		});
+		expect(result.current.draft.sidebarFolder).toEqual(folder);
+		expect(sidebarFolderTag(folder, "sessions")).toBe("bad case");
+		expect(sidebarFolderTag(folder, "some-project-id")).toBeNull();
+		expect(sidebarFolderTag(null, "sessions")).toBeNull();
+
+		act(() => result.current.closeAndResetDraft());
+		expect(useNewWorkspaceDraftStore.getState().sidebarFolder).toBeNull();
 	});
 });

@@ -332,6 +332,8 @@ export function useWorkspaceCreates(): UseWorkspaceCreatesApi {
 				type: isSession ? "session" : "worktree",
 				createdByUserId: userId,
 				taskId: ("taskId" in snapshot ? snapshot.taskId : undefined) ?? null,
+				// Lands the optimistic row in its folder right away.
+				tags: snapshot.tags,
 				createdAt: now,
 				updatedAt: now,
 				worktreePath: "",

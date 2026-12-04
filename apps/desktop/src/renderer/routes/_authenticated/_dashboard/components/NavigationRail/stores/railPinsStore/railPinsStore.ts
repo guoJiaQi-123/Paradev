@@ -8,6 +8,7 @@ export const DEFAULT_RAIL_PINS = {
 	plan: true,
 	projectDocs: true,
 	discussion: true,
+	arena: true,
 	chat: false,
 	pages: true,
 	plugins: true,

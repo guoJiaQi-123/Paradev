@@ -1,7 +1,11 @@
+import { SESSIONS_TAG_SCOPE } from "@superset/shared/workspace-tags";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
-import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
+import {
+	type SidebarFolderTarget,
+	useNewWorkspaceDraftStore,
+} from "renderer/stores/new-workspace-draft";
 
 interface NewWorkspaceHandoff {
 	machineId: string | null | undefined;
@@ -13,7 +17,9 @@ export function openNewWorkspace(
 	projectId?: string | null,
 	requestedHostId?: string,
 	repository?: string | null,
+	sidebarFolder: SidebarFolderTarget | null = null,
 ) {
+	useNewWorkspaceDraftStore.getState().updateDraft({ sidebarFolder });
 	if (projectId) {
 		useNewWorkspaceDraftStore.getState().selectProject(projectId, repository);
 	}
@@ -26,7 +32,11 @@ export function openNewWorkspace(
 	});
 }
 
-export function openNewSession({ navigate }: NewWorkspaceHandoff) {
+export function openNewSession(
+	{ navigate }: NewWorkspaceHandoff,
+	sidebarFolder: SidebarFolderTarget | null = null,
+) {
+	useNewWorkspaceDraftStore.getState().updateDraft({ sidebarFolder });
 	useNewWorkspaceDraftStore.getState().selectSession();
 	void navigate({ to: "/new-workspace", search: { session: true } });
 }
@@ -92,5 +102,28 @@ export function useOpenNewWorkspaceForHost() {
 			openNewWorkspace({ machineId: null, navigate }, projectId, hostId);
 		},
 		[navigate],
+	);
+}
+
+/** A sidebar folder's "+": a session or workspace in that folder's lane, filed into it. */
+export function useOpenNewInSidebarFolder() {
+	const navigate = useNavigate();
+	const { machineId } = useLocalHostService();
+
+	return useCallback(
+		(folder: SidebarFolderTarget) => {
+			if (folder.scope === SESSIONS_TAG_SCOPE) {
+				openNewSession({ machineId, navigate }, folder);
+			} else {
+				openNewWorkspace(
+					{ machineId, navigate },
+					folder.scope,
+					undefined,
+					undefined,
+					folder,
+				);
+			}
+		},
+		[machineId, navigate],
 	);
 }

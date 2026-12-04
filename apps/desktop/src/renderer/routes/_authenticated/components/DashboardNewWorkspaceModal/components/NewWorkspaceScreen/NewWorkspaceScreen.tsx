@@ -15,6 +15,7 @@ import { startableCloudEnvironments } from "@superset/shared/cloud-environments"
 import { FEATURE_FLAGS } from "@superset/shared/constants";
 import { CLOUD_HOST_ID } from "@superset/shared/host-routing";
 import { hostLaunchesChatWithEffort } from "@superset/shared/host-version";
+import { tagFolderScope } from "@superset/shared/workspace-tags";
 import { Button } from "@superset/ui/button";
 import { isEnterSubmit } from "@superset/ui/lib/keyboard";
 import { toast } from "@superset/ui/sonner";
@@ -24,7 +25,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { HistoryIcon, Settings2Icon } from "lucide-react";
 import { useFeatureFlagEnabled } from "posthog-js/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LuGitPullRequest } from "react-icons/lu";
+import { LuFolder, LuGitPullRequest, LuX } from "react-icons/lu";
 import { env } from "renderer/env.renderer";
 import { useHostProjects } from "renderer/hooks/host-projects/useHostProjects";
 import { useHostServiceInfo } from "renderer/hooks/host-service/useHostServiceInfo";
@@ -63,6 +64,7 @@ import {
 	withEnvironmentSetupSkill,
 } from "renderer/routes/_authenticated/utils/environmentSetupPrompt";
 import { resolveCloudChoices } from "renderer/routes/_authenticated/utils/resolveCloudChoices";
+import { sidebarFolderTag } from "renderer/stores/new-workspace-draft";
 import { useNewWorkspacePageEnabled } from "renderer/stores/new-workspace-page";
 import { useNewWorkspacePromptContext } from "renderer/stores/new-workspace-prompt-context";
 import {
@@ -1154,6 +1156,32 @@ export function NewWorkspaceScreen({
 				isLoading={!areProjectsReady || (isCloudHost && github.isLoading)}
 				onSelectProject={handleSelectProject}
 			/>
+			{/* Cloud creates don't carry tags, so the folder only applies on a device. */}
+			{!isCloudHost &&
+				draft.sidebarFolder &&
+				sidebarFolderTag(
+					draft.sidebarFolder,
+					tagFolderScope(isSession ? null : (projectId ?? null)),
+				) && (
+					<span
+						className="flex h-6 min-w-0 items-center gap-1 rounded-md bg-muted/50 pl-2 pr-0.5 text-xs text-muted-foreground"
+						title={`创建后放进分组「${draft.sidebarFolder.name}」`}
+					>
+						<LuFolder className="size-3 shrink-0" />
+						<span className="max-w-40 truncate">
+							{draft.sidebarFolder.name}
+						</span>
+						<button
+							type="button"
+							aria-label="不放进这个分组"
+							title="不放进这个分组"
+							onClick={() => updateDraft({ sidebarFolder: null })}
+							className="flex size-5 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground"
+						>
+							<LuX className="size-3" />
+						</button>
+					</span>
+				)}
 			{isCloudHost && (
 				<EnvironmentPickerPill
 					selectedEnvironment={resolvedEnvironment}

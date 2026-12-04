@@ -4,6 +4,7 @@ import { errorMessage } from "@superset/i18n/errors";
 import { isCloudUsageRefusal } from "@superset/shared/billing";
 import { startableCloudEnvironments } from "@superset/shared/cloud-environments";
 import { CLOUD_HOST_ID } from "@superset/shared/host-routing";
+import { tagFolderScope } from "@superset/shared/workspace-tags";
 import { toast } from "@superset/ui/sonner";
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import { useResolveOpenAsChat } from "renderer/hooks/useResolveOpenAsChat";
 import { cloudTrpcClient } from "renderer/lib/cloud-trpc";
 import { draftLinkedContext } from "renderer/routes/_authenticated/components/AgentComposer/utils/linkedContextChips";
 import { useCreateCloudWorkspace } from "renderer/routes/_authenticated/hooks/useCreateCloudWorkspace";
+import { sidebarFolderTag } from "renderer/stores/new-workspace-draft";
 import type { NewWorkspacePromptContextApi } from "renderer/stores/new-workspace-prompt-context";
 import { usePromptHistoryStore } from "renderer/stores/prompt-history";
 import { useWorkspaceCreates } from "renderer/stores/workspace-creates";
@@ -243,7 +245,9 @@ export function useSubmitWorkspace(
 									workspace: {
 										id: created.id,
 										name:
-											workspaceName || cloudPlanTarget.itemTitle || "新建工作区",
+											workspaceName ||
+											cloudPlanTarget.itemTitle ||
+											"新建工作区",
 									},
 								}),
 							},
@@ -345,6 +349,12 @@ export function useSubmitWorkspace(
 					: undefined;
 			const namingAgent = openAsChat ? selectedAgent : undefined;
 			const workspaceId = crypto.randomUUID();
+			const folderTag = sidebarFolderTag(
+				draft.sidebarFolder,
+				tagFolderScope(isSession ? null : projectId),
+			);
+			// Filed at create time, so the row never shows up ungrouped first.
+			const tags = folderTag ? [folderTag] : undefined;
 			const snapshot = isSession
 				? {
 						id: workspaceId,
@@ -353,6 +363,7 @@ export function useSubmitWorkspace(
 						agents,
 						namingPrompt,
 						namingAgent,
+						tags,
 					}
 				: isLocalCheckout
 					? {
@@ -364,6 +375,7 @@ export function useSubmitWorkspace(
 							agents,
 							namingPrompt,
 							namingAgent,
+							tags,
 						}
 					: {
 							id: workspaceId,
@@ -382,6 +394,7 @@ export function useSubmitWorkspace(
 							agents,
 							namingPrompt: isPrCheckout ? undefined : namingPrompt,
 							namingAgent: isPrCheckout ? undefined : namingAgent,
+							tags,
 						};
 
 			if (trimmedPrompt) {

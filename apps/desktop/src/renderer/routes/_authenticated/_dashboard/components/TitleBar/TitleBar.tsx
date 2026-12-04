@@ -20,6 +20,7 @@ import { NavigationControls } from "../NavigationControls";
 import { NAVIGATION_RAIL_WIDTH } from "../NavigationRail";
 import { OfflineBadge } from "../OfflineBadge";
 import { PortsDropdown } from "../PortsDropdown";
+import { SessionTabs } from "../SessionTabs";
 import { SidebarToggle } from "../SidebarToggle";
 import {
 	WINDOW_CONTROLS_INSET_WIDTH,
@@ -136,6 +137,7 @@ export function TitleBar() {
 				</div>
 				<div className="drag h-full min-w-1 flex-1" />
 			</div>
+			<SessionTabs style={slotStyle} />
 			<div
 				className={cn(
 					"flex min-w-min flex-1 overflow-hidden",

@@ -36,6 +36,14 @@ export interface PlanLinkTarget {
 	itemTitle: string;
 }
 
+/** Sidebar folder whose "+" opened the create surface; the new row lands in it. */
+export interface SidebarFolderTarget {
+	/** Project id, or the Sessions tag scope. */
+	scope: string;
+	tag: string;
+	name: string;
+}
+
 export interface NewWorkspaceDraft {
 	selectedProjectId: string | null;
 	/** `owner/name`, so the pick can follow its repository to another host. */
@@ -63,6 +71,8 @@ export interface NewWorkspaceDraft {
 	 * Required (not optional) so draft selectors that omit it fail typecheck.
 	 */
 	planLinkTarget: PlanLinkTarget | null;
+	/** Required for the same reason as `planLinkTarget`. */
+	sidebarFolder: SidebarFolderTarget | null;
 }
 
 interface NewWorkspaceDraftState extends NewWorkspaceDraft {
@@ -90,7 +100,16 @@ function buildInitialDraft(): NewWorkspaceDraft {
 		selectedAgentId: null,
 		promptAttachments: [],
 		planLinkTarget: null,
+		sidebarFolder: null,
 	};
+}
+
+/** The folder tag to file a new row under, if the pick still matches the folder's lane. */
+export function sidebarFolderTag(
+	folder: SidebarFolderTarget | null,
+	scope: string,
+): string | null {
+	return folder?.scope === scope ? folder.tag : null;
 }
 
 export const useNewWorkspaceDraftStore = create<NewWorkspaceDraftState>(

@@ -17,6 +17,8 @@ export function DashboardSidebarSectionContextMenu({
 	onSetColor,
 	onDelete,
 	onHide,
+	onNew,
+	onOpenTabs,
 	children,
 }: DashboardSidebarSectionContextMenuProps) {
 	return (
@@ -34,6 +36,8 @@ export function DashboardSidebarSectionContextMenu({
 					onSetColor={onSetColor}
 					onHide={onHide}
 					onDelete={onDelete}
+					onNew={onNew}
+					onOpenTabs={onOpenTabs}
 				/>
 			</ContextMenuContent>
 		</ContextMenu>
