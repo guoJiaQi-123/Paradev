@@ -357,6 +357,8 @@ interface TurnEnd {
 	text: string;
 	costUsd?: number;
 	error?: string;
+	/** A command the room refused to run for this speaker. */
+	blocked?: string;
 }
 
 /**
@@ -388,6 +390,7 @@ async function runTurn(
 		const kinds = new Map<string, string>(); // tool_call id -> tool kind
 		let promptItemId: string | null = null;
 		let usedTools = false;
+		let blocked: string | undefined;
 		let activity: string | undefined;
 		let finish!: (end: TurnEnd | null) => void;
 		const done = new Promise<TurnEnd | null>((resolve) => {
@@ -413,8 +416,9 @@ async function runTurn(
 			}, PUSH_EVERY_MS);
 		};
 		const settle = () => {
-			if (!sp.turnId && promptItemId)
-				sp.turnId = turnOf.get(promptItemId) ?? null;
+			// Re-read every time: a prompt queued while the session starts is
+			// first filed under a placeholder turn, then re-sent under the real one.
+			if (promptItemId) sp.turnId = turnOf.get(promptItemId) ?? sp.turnId;
 			if (sp.turnId) turnKnown();
 			const turn = sp.turnId ? ended.get(sp.turnId) : undefined;
 			if (!turn) return;
@@ -434,6 +438,7 @@ async function runTurn(
 				text,
 				costUsd: turn.usage?.costUsd,
 				error: turn.error?.message,
+				blocked,
 			});
 		};
 		const onEnvelope = (envelope: Envelope) => {
@@ -457,8 +462,10 @@ async function runTurn(
 						item.status === "pending"
 					) {
 						// The session is ours alone, so any pending ask is this participant's.
+						const decision = approvalDecision(item, kinds);
+						if (!item.form && !isAllowed(item, decision)) blocked = item.title;
 						void client
-							.respondToApproval(item.id, approvalDecision(item, kinds))
+							.respondToApproval(item.id, decision)
 							.catch(() => undefined);
 					}
 					if (item.kind === "tool_call") kinds.set(item.id, item.toolKind);
@@ -534,6 +541,15 @@ function approvalDecision(
 	return { type: read ? "accept" : "decline" };
 }
 
+function isAllowed(item: ApprovalRequest, decision: Decision): boolean {
+	if (decision.type === "accept") return true;
+	if (decision.type !== "option") return false;
+	const kind = item.options?.find(
+		(o) => o.optionId === decision.optionId,
+	)?.kind;
+	return kind === "allow_once" || kind === "allow_always";
+}
+
 function finishMessage(
 	id: string,
 	messageId: string,
@@ -586,6 +602,13 @@ async function speak(
 			return { sessionId: m.sessionId as string, prompt };
 		});
 		finishMessage(id, message.id, end, member.nickname);
+		// Codex ends its whole turn when a command is refused; say why the
+		// speech is empty instead of leaving a bare "interrupted".
+		if (end?.blocked && end.status !== "done" && !end.text.trim())
+			system(
+				id,
+				`「${member.nickname}」想运行命令被拦下了（${end.blocked.split("\n")[0]?.slice(0, 60)}），这一轮没有发言`,
+			);
 		return end?.status ?? "stopped";
 	} catch (error) {
 		finishMessage(
