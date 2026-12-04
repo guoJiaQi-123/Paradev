@@ -10,6 +10,7 @@ import {
 	TbGauge,
 	TbGitPullRequest,
 	TbHistory,
+	TbMessages,
 	TbNote,
 	TbStack2,
 } from "react-icons/tb";
@@ -75,6 +76,13 @@ export function useRailDestinations(
 			icon: TbBook2,
 			isActive: navigation.isProjectDocsOpen,
 			onClick: navigation.openProjectDocs,
+		},
+		{
+			id: "discussion",
+			label: "讨论室",
+			icon: TbMessages,
+			isActive: navigation.isDiscussionOpen,
+			onClick: navigation.openDiscussion,
 		},
 		{
 			id: "chat",

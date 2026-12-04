@@ -7,6 +7,7 @@ export const DEFAULT_RAIL_PINS = {
 	workspaces: true,
 	plan: true,
 	projectDocs: true,
+	discussion: true,
 	chat: false,
 	pages: true,
 	plugins: true,
