@@ -47,11 +47,16 @@ import {
  */
 
 /** Harnesses a participant can run on, and the mode that keeps it from editing. */
-export const READ_ONLY_MODE: Record<string, string> = {
-	// Asks before edits and commands; the room declines those, reads go through.
+/**
+ * Harnesses that can sit in a room, with the mode that makes them ask before
+ * edits and commands (the room declines those; reads go through). Null: no
+ * such mode — see UNGUARDED_HARNESSES.
+ */
+export const READ_ONLY_MODE: Record<string, string | null> = {
 	"claude-acp": "default",
 	"codex-acp": "read-only",
 	"pdev-acp": "default",
+	"pi-acp": null,
 };
 
 const SPEAK_TIMEOUT_MS = 15 * 60_000;
@@ -349,7 +354,9 @@ async function openSession(
 		workspaceId: room.workspaceId,
 		harness: agent.harness,
 		agentConfigId: agent.agentId,
-		modeId: READ_ONLY_MODE[agent.harness],
+		...(READ_ONLY_MODE[agent.harness]
+			? { modeId: READ_ONLY_MODE[agent.harness] as string }
+			: {}),
 		...(agent.modelId ? { modelId: agent.modelId } : {}),
 	});
 	return created.sessionId;

@@ -73,6 +73,7 @@ import {
 	LuSend,
 	LuSquare,
 	LuTrash2,
+	LuTriangleAlert,
 	LuUserMinus,
 	LuUserPlus,
 	LuUsers,
@@ -123,6 +124,7 @@ import {
 	type RoomStatus,
 	topicTitle,
 	transcriptMarkdown,
+	UNGUARDED_HARNESSES,
 } from "./roomLogic";
 
 const SELECTED_KEY = "paradev.discussionRoom.selected";
@@ -236,7 +238,7 @@ function useParticipantAgents(hostUrl: string | null) {
 				const harness = acpHarnessForPreset(
 					agent.launchPresetId ?? agent.presetId,
 				);
-				return harness && READ_ONLY_MODE[harness]
+				return harness && harness in READ_ONLY_MODE
 					? [{ ...agent, harness }]
 					: [];
 			}),
@@ -415,6 +417,18 @@ function TextDialog({
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+/** Shown under a participant whose harness never asks before acting. */
+function UnguardedNote({ harness }: { harness: string | undefined }) {
+	if (!harness || !UNGUARDED_HARNESSES.has(harness)) return null;
+	return (
+		<p className="flex items-start gap-1 pl-8 text-amber-700 text-xs dark:text-amber-300">
+			<LuTriangleAlert className="mt-px size-3.5 shrink-0" />
+			这个 agent
+			不会请求审批，讨论室无法阻止它运行命令或改文件，只靠提示词约束它只读。它也因此能运行脚本查资料。
+		</p>
 	);
 }
 
@@ -796,6 +810,9 @@ function NewRoomDialog({
 										<LuX className="size-4" />
 									</Button>
 								</div>
+								<UnguardedNote
+									harness={agents.find((a) => a.id === m.agentId)?.harness}
+								/>
 								{nicknameErrors[i] && (
 									<p className="pl-8 text-destructive text-xs">
 										{nicknameErrors[i]}
@@ -911,16 +928,23 @@ function AddMemberDialog({
 								这台主机上没有能参加讨论的 agent。
 							</p>
 						) : (
-							<AgentPicker
-								agents={agents}
-								modelsOf={modelsOf}
-								agentId={agentId}
-								modelId={modelId}
-								onChange={(a, m) => {
-									setAgentId(a);
-									setModelId(m);
-								}}
-							/>
+							<>
+								<AgentPicker
+									agents={agents}
+									modelsOf={modelsOf}
+									agentId={agentId}
+									modelId={modelId}
+									onChange={(a, m) => {
+										setAgentId(a);
+										setModelId(m);
+									}}
+								/>
+								<div className="-ml-8">
+									<UnguardedNote
+										harness={agents.find((a) => a.id === agentId)?.harness}
+									/>
+								</div>
+							</>
 						)}
 					</div>
 					{error && <p className="text-destructive text-sm">{error}</p>}
@@ -1294,10 +1318,20 @@ function RoomDetail({ room }: { room: Room }) {
 												? "border-primary/60 bg-primary/10"
 												: "hover:bg-accent",
 										)}
-										title={`${m.nickname}（${agentText(m)}）`}
+										title={`${m.nickname}（${agentText(m)}）${
+											UNGUARDED_HARNESSES.has(m.harness)
+												? "：不会请求审批，讨论室无法阻止它运行命令或改文件"
+												: ""
+										}`}
 									>
 										<Avatar member={m} size={22} speaking={isSpeaking} />
 										{m.nickname}
+										{UNGUARDED_HARNESSES.has(m.harness) && (
+											<LuTriangleAlert
+												className="size-3 text-amber-600 dark:text-amber-400"
+												aria-label="不受只读限制"
+											/>
+										)}
 										{position >= 0 && (
 											<span className="text-primary text-xs">
 												{position === 0 ? "下一个" : `第 ${position + 1} 个`}

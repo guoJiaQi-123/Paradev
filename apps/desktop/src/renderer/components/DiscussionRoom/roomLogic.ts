@@ -171,6 +171,15 @@ export function formatTranscript(messages: readonly RoomMessage[]): string {
 	return parts.join("\n\n");
 }
 
+/**
+ * Harnesses that never ask before running a command or editing a file, so
+ * the room can't refuse anything: read-only rests on the prompt alone.
+ */
+export const UNGUARDED_HARNESSES: ReadonlySet<string> = new Set(["pi-acp"]);
+
+const UNGUARDED =
+	"讨论涉及的代码就在当前工作目录里。你可以运行命令来查资料，但只能运行只读的命令（查看、搜索、统计、读取数据）；绝对不要修改、删除、移动、新建任何文件或数据，不要安装依赖、提交代码、改配置，也不要调用会写入外部系统的接口。拿不准一个命令有没有副作用，就不要运行。";
+
 const READ_ONLY =
 	"讨论涉及的代码就在当前工作目录里，可以打开文件查看。注意：这里只能读文件，不能运行任何命令或脚本（会被直接拒绝，你的发言也会因此中断），也不能修改文件。";
 
@@ -186,7 +195,8 @@ const RULES = `发言要求：
 const REMINDER =
 	"（300 字以内；先回应你不同意的地方，再补充新的；没有新观点就只回复「同意，无补充」）";
 
-function framing(room: Room, me: string): string[] {
+function framing(room: Room, member: RoomMember): string[] {
+	const me = member.nickname;
 	const names = activeMembers(room)
 		.map((m) => `「${m.nickname}」`)
 		.join("、");
@@ -194,7 +204,7 @@ function framing(room: Room, me: string): string[] {
 		"我在组织一场多人讨论，由我主持，你是参与者之一。",
 		`话题：${room.topic}`,
 		`参与者：${names}（你是「${me}」）。我（主持人）也会随时插话。`,
-		READ_ONLY,
+		UNGUARDED_HARNESSES.has(member.harness) ? UNGUARDED : READ_ONLY,
 	];
 }
 
@@ -206,7 +216,7 @@ function framing(room: Room, me: string): string[] {
 export function buildResearchPrompt(room: Room, member: RoomMember): string {
 	const me = member.nickname;
 	return [
-		...framing(room, me),
+		...framing(room, member),
 		"",
 		"正式讨论之前，请你先独立调研，写一份调研简报。其他人也在同时调研，你们看不到彼此的简报；讨论开始时，所有人的简报都会发给大家。",
 		"调研要求：",
@@ -237,7 +247,7 @@ export function buildTurnPrompt(room: Room, member: RoomMember): string {
 	);
 	if (!member.introDone) {
 		return [
-			...framing(room, me),
+			...framing(room, member),
 			"",
 			RULES,
 			"",

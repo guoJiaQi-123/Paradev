@@ -274,3 +274,15 @@ test("a question to the moderator is flagged until the moderator speaks", () => 
 		pendingQuestion(roomOf({ messages: [msg(1, "member", "没问题", "a")] })),
 	).toBeNull();
 });
+
+test("a participant the room can't hold to read-only gets the rule in words", () => {
+	const pi = { ...member("p", "阿岚"), harness: "pi-acp" };
+	const claude = member("c", "青柠");
+	const room = roomOf({ round: 0, members: [pi, claude] });
+	const piBrief = buildResearchPrompt(room, pi);
+	expect(piBrief).toContain("只能运行只读的命令");
+	expect(piBrief).not.toContain("不能运行任何命令");
+	const claudeBrief = buildResearchPrompt(room, claude);
+	expect(claudeBrief).toContain("不能运行任何命令");
+	expect(buildTurnPrompt(room, pi)).toContain("绝对不要修改");
+});
