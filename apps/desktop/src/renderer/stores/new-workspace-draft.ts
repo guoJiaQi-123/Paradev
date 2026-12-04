@@ -58,8 +58,11 @@ export interface NewWorkspaceDraft {
 	branchNameFromProvider: boolean;
 	selectedAgentId: string | null;
 	promptAttachments: PromptInputAttachment[];
-	/** Originating daily/weekly/monthly plan goal to auto-bind once created. */
-	planLinkTarget?: PlanLinkTarget | null;
+	/**
+	 * Originating daily/weekly/monthly plan goal to auto-bind once created.
+	 * Required (not optional) so draft selectors that omit it fail typecheck.
+	 */
+	planLinkTarget: PlanLinkTarget | null;
 }
 
 interface NewWorkspaceDraftState extends NewWorkspaceDraft {
