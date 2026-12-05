@@ -161,6 +161,10 @@ export default function AuthenticatedLayout() {
 					options={{ ...pageScreenOptions, title: "讨论室" }}
 				/>
 				<Stack.Screen
+					name="discussions/new"
+					options={{ ...pageScreenOptions, title: "新建讨论" }}
+				/>
+				<Stack.Screen
 					name="discussions/[host]/[id]"
 					options={{ ...pageScreenOptions, title: "讨论" }}
 				/>

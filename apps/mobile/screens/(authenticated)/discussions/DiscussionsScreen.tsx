@@ -48,6 +48,14 @@ export function DiscussionsScreen() {
 			contentInsetAdjustmentBehavior="automatic"
 			contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 48 }}
 		>
+			{hosts.length > 0 ? (
+				<Pressable
+					onPress={() => router.push("/(authenticated)/discussions/new")}
+					className="border-border active:bg-accent items-center rounded-xl border border-dashed py-3"
+				>
+					<Text className="text-primary font-medium">＋ 新建讨论</Text>
+				</Pressable>
+			) : null}
 			{hosts.length === 0 ? (
 				<Text className="text-muted-foreground py-10 text-center">
 					没有在线的主机。讨论室跑在工作区所在的主机上，主机上线后这里就能看到。
