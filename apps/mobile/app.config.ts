@@ -158,7 +158,14 @@ export default ({ config }: ConfigContext) => ({
 		// iOS 27 SDK: an app without the UIScene life cycle traps on launch.
 		withSceneLifecycle,
 		[withAndroidLabel, { label: BRAND.NAME }],
-		...(!localIosPersonal ? ["@bacons/apple-targets"] : []),
+		// The personal build has no App Group or Live Activities, but it can
+		// carry the home-screen widget, which fetches what it shows itself.
+		// Opt-in: signing its extension needs an Apple ID signed in to Xcode.
+		...(!localIosPersonal
+			? ["@bacons/apple-targets"]
+			: process.env.MOBILE_LOCAL_IOS_WIDGET === "1"
+				? [["@bacons/apple-targets", { match: "paradevwidget" }] as const]
+				: []),
 		"expo-router",
 		[
 			// The mark on the app background, held until Home has content — see
