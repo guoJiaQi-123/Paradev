@@ -1,4 +1,25 @@
 import { acpHarnessForPreset } from "@superset/chat/core";
+import {
+	activeMembers,
+	checkNickname,
+	FULL_ACCESS_MODE,
+	MAX_MEMBERS,
+	MIN_MEMBERS,
+	MODERATOR,
+	moderatorExcerpt,
+	needsResearch,
+	type PauseReason,
+	pendingQuestion,
+	pickNickname,
+	type Room,
+	type RoomMember,
+	type RoomMessage,
+	type RoomMode,
+	type RoomStatus,
+	type TurnOrder,
+	topicTitle,
+	transcriptMarkdown,
+} from "@superset/host-service/discussion-rooms";
 import { buildHostRoutingKey } from "@superset/shared/host-routing";
 import {
 	AlertDialog,
@@ -86,44 +107,26 @@ import { useAgentModelCatalog } from "renderer/hooks/useAgentModelCatalog";
 import { useRelayUrl } from "renderer/hooks/useRelayUrl";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
+import { IssueList, StanceChips } from "./IssueList";
 import {
 	addMember,
 	createRoom,
 	deleteRoom,
-	FULL_ACCESS_MODE,
-	loadRooms,
+	type ListedRoom,
+	migrateLocalRooms,
 	type NewMember,
 	postMessage,
 	removeMember,
 	renameMember,
 	retrySpeaker,
-	setHostResolver,
 	speakNow,
 	startRounds,
 	stopRoom,
 	summarize,
 	updateRoom,
 	useRoomsStore,
+	useRoomsSync,
 } from "./roomEngine";
-import {
-	activeMembers,
-	checkNickname,
-	MAX_MEMBERS,
-	MIN_MEMBERS,
-	MODERATOR,
-	moderatorExcerpt,
-	needsResearch,
-	type PauseReason,
-	pendingQuestion,
-	pickNickname,
-	type Room,
-	type RoomMember,
-	type RoomMessage,
-	type RoomMode,
-	type RoomStatus,
-	topicTitle,
-	transcriptMarkdown,
-} from "./roomLogic";
 
 const SELECTED_KEY = "paradev.discussionRoom.selected";
 const WORKSPACE_KEY = "paradev.discussionRoom.workspace";
@@ -141,6 +144,14 @@ const MODE_LABEL: Record<RoomMode, string> = {
 	random: "随机发言",
 	manual: "我来指定",
 };
+const ORDER_LABEL: Record<TurnOrder, string> = {
+	parallel: "同时发言",
+	sequential: "轮流发言",
+};
+const ORDER_HINT: Record<TurnOrder, string> = {
+	parallel: "每轮所有人同时回应上一轮结束时的讨论，互不影响，速度也快",
+	sequential: "每轮按随机顺序一个接一个说，后面的人能看到前面的人刚说的话",
+};
 const STATUS_LABEL: Record<RoomStatus, string> = {
 	idle: "未开始",
 	running: "讨论中",
@@ -155,12 +166,16 @@ const PAUSE_HINT: Record<PauseReason, string> = {
 	waiting: "等你安排：点上方的参与者请 Ta 发言，或者让大家各说一次。",
 	error:
 		"上一次发言出错，讨论已暂停：可以点那条发言下的「重试」，或者请别人接着说。",
-	restart: "Paradev 重新打开过，讨论已暂停，点继续就能接着讨论。",
+	restart: "主机重启过，讨论已暂停，点继续就能接着讨论。",
 	summary: "总结写好了，还可以接着讨论。",
+	converged:
+		"分歧清单里的议题都已一致，或者这一轮大家都没有新观点了：可以请一位来总结，也可以继续讨论。",
 };
 
 const messageOf = (error: unknown) =>
 	error instanceof Error ? error.message : String(error);
+
+const toastError = (error: unknown) => toast.error(messageOf(error));
 
 /** Runs an action and turns any failure into a toast. */
 function act(fn: () => unknown) {
@@ -191,8 +206,8 @@ function relativeTime(ms: number): string {
 	});
 }
 
-const lastActivity = (room: Room) =>
-	room.messages.at(-1)?.createdAt ?? room.createdAt;
+const lastActivity = (room: Room & { lastActivityAt?: number }) =>
+	room.lastActivityAt ?? room.messages.at(-1)?.createdAt ?? room.createdAt;
 
 const isLive = (room: Room) =>
 	room.status === "running" || room.status === "summarizing";
@@ -519,6 +534,7 @@ function NewRoomDialog({
 		open ? hostUrl : null,
 	);
 	const [mode, setMode] = useState<RoomMode>("random");
+	const [turnOrder, setTurnOrder] = useState<TurnOrder>("parallel");
 	const [rounds, setRounds] = useState(3);
 	const [researchFirst, setResearchFirst] = useState(true);
 	const [members, setMembers] = useState<MemberDraft[]>([]);
@@ -586,8 +602,10 @@ function NewRoomDialog({
 
 	const submit = (start: boolean) => {
 		if (!canSubmit || !chosen) return;
-		act(() => {
-			const id = createRoom(
+		act(async () => {
+			if (!hostUrl) throw new Error("连不上这个工作区所在的主机");
+			const id = await createRoom(
+				hostUrl,
 				{
 					topic,
 					workspaceId: chosen.workspace.id,
@@ -595,6 +613,7 @@ function NewRoomDialog({
 					organizationId: chosen.workspace.organizationId,
 					workspaceLabel: chosen.label,
 					mode,
+					turnOrder,
 					roundsTarget: rounds,
 					researchFirst,
 					members: members.map((m) => toNewMember(agents, modelsOf, m)),
@@ -702,9 +721,26 @@ function NewRoomDialog({
 									</span>
 								)}
 							</div>
+							{mode === "random" && (
+								<ToggleGroup
+									type="single"
+									variant="outline"
+									size="sm"
+									value={turnOrder}
+									onValueChange={(v) => v && setTurnOrder(v as TurnOrder)}
+									aria-label="每轮怎么发言"
+								>
+									<ToggleGroupItem value="parallel" className="px-3 text-xs">
+										{ORDER_LABEL.parallel}（推荐）
+									</ToggleGroupItem>
+									<ToggleGroupItem value="sequential" className="px-3 text-xs">
+										{ORDER_LABEL.sequential}
+									</ToggleGroupItem>
+								</ToggleGroup>
+							)}
 							<p className="text-muted-foreground text-xs">
 								{mode === "random"
-									? "每轮每人按随机顺序各说一次，到设定轮数后暂停，由你决定继续还是总结。"
+									? `${ORDER_HINT[turnOrder]}。每次发言最后会对分歧清单里的议题表态；议题都一致了，或者到了设定轮数，就暂停，由你决定继续还是总结。`
 									: "由你点名请谁发言，或者让大家各说一次。"}
 							</p>
 							<div className="flex items-start gap-2 pt-1">
@@ -867,10 +903,10 @@ function AddMemberDialog({
 	}, [open, agents, agentId]);
 	const submit = () => {
 		try {
-			addMember(
+			void addMember(
 				room.id,
 				toNewMember(agents, modelsOf, { nickname, agentId, modelId }),
-			);
+			).catch(toastError);
 			onOpenChange(false);
 		} catch (e) {
 			setError(messageOf(e));
@@ -1064,6 +1100,9 @@ function MessageView({
 						</p>
 					)
 				)}
+				{message.stances && message.stances.length > 0 && (
+					<StanceChips lines={message.stances} />
+				)}
 				{streaming && message.activity && (
 					<p className="mt-1 flex items-center gap-1.5 truncate text-muted-foreground text-xs italic">
 						<LuLoaderCircle className="size-3 shrink-0 animate-spin" />
@@ -1242,6 +1281,30 @@ function RoomDetail({ room }: { room: Room }) {
 							{MODE_LABEL.manual}
 						</ToggleGroupItem>
 					</ToggleGroup>
+					{room.mode === "random" && (
+						<ToggleGroup
+							type="single"
+							variant="outline"
+							size="sm"
+							value={room.turnOrder ?? "sequential"}
+							onValueChange={(v) =>
+								v &&
+								act(() => updateRoom(room.id, { turnOrder: v as TurnOrder }))
+							}
+							aria-label="每轮怎么发言"
+						>
+							{(["parallel", "sequential"] as const).map((order) => (
+								<ToggleGroupItem
+									key={order}
+									value={order}
+									className="px-2.5 text-xs"
+									title={ORDER_HINT[order]}
+								>
+									{ORDER_LABEL[order]}
+								</ToggleGroupItem>
+							))}
+						</ToggleGroup>
+					)}
 					<DropdownMenu>
 						<DropdownMenuTrigger asChild>
 							<Button
@@ -1351,6 +1414,7 @@ function RoomDetail({ room }: { room: Room }) {
 						</button>
 					)}
 				</div>
+				<IssueList room={room} />
 			</div>
 
 			{/* transcript */}
@@ -1370,7 +1434,9 @@ function RoomDetail({ room }: { room: Room }) {
 						{room.messages.length === 0 && (
 							<div className="py-12 text-center text-muted-foreground text-sm">
 								{room.mode === "random"
-									? "点下方「开始讨论」，大家会按随机顺序轮流发言。"
+									? room.turnOrder === "parallel"
+										? "点下方「开始讨论」，每轮大家会同时发言。"
+										: "点下方「开始讨论」，大家会按随机顺序轮流发言。"
 									: "点上方的参与者请 Ta 先发言，或者让大家各说一次。"}
 								<br />
 								也可以先以主持人身份发一条消息，定个基调。
@@ -1573,7 +1639,9 @@ function RoomDetail({ room }: { room: Room }) {
 				description="参与者会在下次发言时看到新的话题。"
 				initial={room.topic}
 				multiline
-				onSubmit={(v) => updateRoom(room.id, { topic: v })}
+				onSubmit={(v) => {
+					void updateRoom(room.id, { topic: v }).catch(toastError);
+				}}
 			/>
 			<TextDialog
 				open={renaming !== null}
@@ -1582,7 +1650,10 @@ function RoomDetail({ room }: { room: Room }) {
 				description="大家下次发言时会知道 Ta 改了名字。"
 				initial={renaming?.nickname ?? ""}
 				maxLength={12}
-				onSubmit={(v) => renaming && renameMember(room.id, renaming.id, v)}
+				onSubmit={(v) => {
+					if (renaming)
+						void renameMember(room.id, renaming.id, v).catch(toastError);
+				}}
 			/>
 			<ConfirmDialog
 				open={removing !== null}
@@ -1614,7 +1685,7 @@ function RoomRow({
 	active,
 	onSelect,
 }: {
-	room: Room;
+	room: ListedRoom;
 	active: boolean;
 	onSelect: () => void;
 }) {
@@ -1623,7 +1694,7 @@ function RoomRow({
 		.find((m) => m.role !== "round" && m.role !== "system" && m.text.trim());
 	const preview = last
 		? `${last.role === "user" ? MODERATOR : last.label}：${last.text.replace(/\s+/g, " ")}`
-		: "还没有发言";
+		: room.preview || "还没有发言";
 	return (
 		<button
 			type="button"
@@ -1638,7 +1709,7 @@ function RoomRow({
 				<span className="min-w-0 flex-1 truncate font-medium text-sm">
 					{topicTitle(room.topic)}
 				</span>
-				{pendingQuestion(room) && (
+				{(room.asking || pendingQuestion(room)) && (
 					<span
 						className="flex shrink-0 items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] text-amber-700 dark:text-amber-300"
 						title="有参与者在问你，进去回复一下"
@@ -1679,10 +1750,24 @@ export function DiscussionRoomPage() {
 	const loadError = useRoomsStore((s) => s.loadError);
 	const rooms = useRoomsStore((s) => s.rooms);
 	const resolveHost = useHostUrlResolver();
-	useEffect(() => setHostResolver(resolveHost), [resolveHost]);
+	const { workspaces } = useHostWorkspaces();
+	// Rooms live on the hosts of their workspaces.
+	const hostUrls = useMemo(
+		() => [
+			...new Set(
+				workspaces.flatMap((w) => {
+					const url = resolveHost(w);
+					return url ? [url] : [];
+				}),
+			),
+		],
+		[workspaces, resolveHost],
+	);
+	const hostKey = hostUrls.join("\n");
+	// biome-ignore lint/correctness/useExhaustiveDependencies: hostKey stands for the hosts
 	useEffect(() => {
-		void loadRooms();
-	}, []);
+		if (hostKey) void migrateLocalRooms(resolveHost);
+	}, [hostKey]);
 
 	const list = useMemo(
 		() =>
@@ -1695,6 +1780,7 @@ export function DiscussionRoomPage() {
 	const [creating, setCreating] = useState(false);
 	const selected =
 		(selectedId && rooms[selectedId]) || (loaded ? list[0] : undefined);
+	useRoomsSync(hostUrls, selected?.id ?? selectedId);
 	useEffect(() => {
 		if (selected) localStorage.setItem(SELECTED_KEY, selected.id);
 	}, [selected]);

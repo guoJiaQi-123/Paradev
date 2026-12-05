@@ -27,7 +27,9 @@ import {
 	createChatV3Mount,
 	registerChatV3Routes,
 } from "./chat-v3";
+import { createResolveCwd } from "./chat-v3/resolveCwd";
 import { createDb, type HostDb } from "./db";
+import { createRoomEngine } from "./discussion-rooms";
 import { EventBus, GitWatcher, registerEventBusRoute } from "./events";
 import { agentIsBusy, PageWatchManager } from "./page-watch/index.ts";
 import { registerForwardMuxRoute } from "./ports/forward-mux-route";
@@ -328,6 +330,15 @@ export function createApp(options: CreateAppOptions): CreateAppResult {
 		onActivity: (workspaceId) => terminalAgentStore.noteActivity(workspaceId),
 	});
 
+	// Discussion rooms run here, next to their participants' sessions.
+	const discussionRooms = createRoomEngine({
+		chat: () => chatV3.runtime(),
+		resolveCwd: createResolveCwd(db),
+		// Not "discussion-rooms": the desktop kept its rooms there, in the same
+		// home a desktop-spawned host uses.
+		dir: join(resolveAppHomeDir(), "host-discussion-rooms"),
+	});
+
 	const chatSync = createChatSync({
 		runtime: () => chatV3.existingRuntime(),
 		api,
@@ -345,6 +356,7 @@ export function createApp(options: CreateAppOptions): CreateAppResult {
 			resume: () => chatV3.resumeClosedMidTurn(),
 			keepPaused: () => chatV3.keepClosedMidTurnPaused(),
 		},
+		discussionRooms,
 	};
 
 	// Chat v3 runtime. Registered unconditionally:
@@ -384,6 +396,16 @@ export function createApp(options: CreateAppOptions): CreateAppResult {
 		process.env.SUPERSET_HOST_RUN_MODE === "sandbox"
 			? syncWhenEnabled({ chatSync, api })
 			: null;
+	// Rooms that were mid-discussion when the host stopped carry on.
+	if (process.env.SUPERSET_HOST_RUN_MODE !== "sandbox")
+		void discussionRooms
+			.load()
+			.catch((error) =>
+				console.warn(
+					"[host-service] discussion rooms failed to load:",
+					caught(error),
+				),
+			);
 	try {
 		chatV3.resumeAfterUpdate();
 	} catch (error) {

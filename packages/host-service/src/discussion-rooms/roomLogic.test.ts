@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
 import {
+	applyStances,
 	buildResearchPrompt,
 	buildSummaryPrompt,
 	buildTurnPrompt,
 	checkNickname,
+	formatIssues,
+	issueStatus,
 	needsResearch,
 	parseMentions,
 	pendingQuestion,
@@ -12,7 +15,9 @@ import {
 	type RoomMember,
 	type RoomMessage,
 	researchTodo,
+	roundConverged,
 	shuffleRound,
+	splitStances,
 	stripSelfPrefix,
 	topicTitle,
 	unspokenThisRound,
@@ -285,4 +290,126 @@ test("participants are told they have full access and to look data up themselves
 		expect(buildTurnPrompt(room, m)).toContain("你有完整权限");
 	}
 	expect(buildSummaryPrompt(room)).toContain("不要写到文件里");
+});
+
+test("a speech's 表态 block is split off and read leniently", () => {
+	const { body, lines } = splitStances(
+		[
+			"我同意按故障步去重。",
+			"",
+			"**表态：**",
+			"- #1 支持：一次补丁只算一个故障（证据：reports/audit_76.json）",
+			"- #2 反对：样本太少（推断）",
+			"- #3 修正",
+			"- 乱写的一行",
+			"- 新议题：零验证要先看有没有校验命令",
+		].join("\n"),
+	);
+	expect(body).toBe("我同意按故障步去重。");
+	expect(lines).toEqual([
+		{
+			issue: 1,
+			stance: "支持",
+			reason: "一次补丁只算一个故障",
+			basis: "证据：reports/audit_76.json",
+		},
+		{ issue: 2, stance: "反对", reason: "样本太少", basis: "推断" },
+		{ issue: 3, stance: "修正", reason: "" },
+		{ issue: null, text: "零验证要先看有没有校验命令" },
+	]);
+	expect(splitStances("没有表态的发言").lines).toEqual([]);
+});
+
+test("the issue list tracks sides, flips and when everyone agrees", () => {
+	const a = member("a", "青柠");
+	const b = member("b", "老周");
+	let issues = applyStances(
+		[],
+		"a",
+		[{ issue: null, text: "按故障步去重" }],
+		5,
+	);
+	expect(issues).toHaveLength(1);
+	expect(issueStatus(issues[0] as never, ["a", "b"])).toBe("open");
+	issues = applyStances(
+		issues,
+		"b",
+		[{ issue: 1, stance: "反对", reason: "太粗" }],
+		6,
+	);
+	issues = applyStances(
+		issues,
+		"b",
+		[{ issue: 1, stance: "支持", reason: "看了数据", basis: "证据：x.json" }],
+		9,
+	);
+	const issue = issues[0];
+	expect(issue?.stances.b?.was).toBe("反对");
+	expect(issueStatus(issue as never, ["a", "b"])).toBe("agreed");
+	// Unknown issue numbers and repeated issues are ignored.
+	expect(
+		applyStances(issues, "a", [{ issue: 7, stance: "反对", reason: "" }], 10),
+	).toEqual(issues);
+	expect(
+		applyStances(issues, "b", [{ issue: null, text: "按故障步去重" }], 10),
+	).toHaveLength(1);
+	const room = roomOf({ members: [a, b], issues, round: 2 });
+	expect(formatIssues(room)).toContain("#1 按故障步去重 —— 已一致");
+	expect(formatIssues(room, true)).toContain("由反对改为支持");
+	expect(roundConverged(room, 2)).toBe(true);
+	expect(buildTurnPrompt({ ...room, members: [a, b] }, a)).toContain(
+		"分歧清单",
+	);
+});
+
+test("a round converges when nobody has anything new", () => {
+	const a = member("a", "青柠");
+	const b = member("b", "老周");
+	const said = (seq: number, who: string, text: string): RoomMessage => ({
+		...msg(seq, "member", text, who, who),
+		round: 2,
+	});
+	const quiet = roomOf({
+		members: [a, b],
+		round: 2,
+		messages: [said(1, "a", "同意，无补充"), said(2, "b", "同意，无补充。")],
+	});
+	expect(roundConverged(quiet, 2)).toBe(true);
+	const busy = roomOf({
+		...quiet,
+		messages: [said(1, "a", "同意，无补充"), said(2, "b", "我反对")],
+	});
+	expect(roundConverged(busy, 2)).toBe(false);
+});
+
+test("in a parallel round a participant sees the record as the round began", () => {
+	const a = { ...member("a", "青柠"), introDone: true, seenSeq: 1 };
+	const b = member("b", "老周");
+	const room = roomOf({
+		members: [a, b],
+		round: 2,
+		messages: [
+			msg(2, "member", "上一轮老周的话", "b", "老周"),
+			msg(3, "round", "第 2 轮"),
+			msg(4, "member", "这一轮老周抢先说的话", "b", "老周"),
+		],
+	});
+	const prompt = buildTurnPrompt(room, a, 3);
+	expect(prompt).toContain("上一轮老周的话");
+	expect(prompt).not.toContain("这一轮老周抢先说的话");
+	expect(buildTurnPrompt(room, a)).toContain("这一轮老周抢先说的话");
+});
+
+test("a cut-off speech doesn't count as having spoken this round", () => {
+	const a = member("a", "青柠");
+	const b = member("b", "老周");
+	const room = roomOf({
+		members: [a, b],
+		round: 1,
+		messages: [
+			msg(1, "member", "说完了", "a", "青柠"),
+			{ ...msg(2, "member", "说到一半", "b", "老周"), status: "interrupted" },
+		],
+	});
+	expect(unspokenThisRound(room)).toEqual(["b"]);
 });

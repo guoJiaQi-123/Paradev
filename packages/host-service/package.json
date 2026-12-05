@@ -8,6 +8,10 @@
 			"types": "./src/index.ts",
 			"default": "./src/index.ts"
 		},
+		"./discussion-rooms": {
+			"types": "./src/discussion-rooms/roomLogic.ts",
+			"default": "./src/discussion-rooms/roomLogic.ts"
+		},
 		"./acp-catalogue": {
 			"types": "./src/chat-v3/acpCatalogue.ts",
 			"default": "./src/chat-v3/acpCatalogue.ts"

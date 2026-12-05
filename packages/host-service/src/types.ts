@@ -5,6 +5,7 @@ import type { TRPCClient } from "@trpc/client";
 import type { ChatSync } from "./chat-sync";
 import type { ClosedMidTurnChat } from "./chat-v3/closedMidTurn";
 import type { HostDb } from "./db";
+import type { RoomEngine } from "./discussion-rooms";
 import type { EventBus } from "./events";
 import type { PageWatchManager } from "./page-watch/index.ts";
 import type { ApiAuthProvider } from "./providers/auth/types";
@@ -30,6 +31,7 @@ export interface HostServiceRuntime {
 		keepPaused(): void;
 	};
 	agentJobs?: AgentJobRunner;
+	discussionRooms?: RoomEngine;
 }
 
 export interface HostServiceContext {

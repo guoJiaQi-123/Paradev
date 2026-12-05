@@ -2,6 +2,13 @@ export { createApiClient } from "./api";
 export { type CreateAppOptions, type CreateAppResult, createApp } from "./app";
 export type { HostDb } from "./db";
 export type {
+	Live,
+	NewMember as NewRoomMember,
+	NewRoom,
+	RoomListEntry,
+	WatchResult,
+} from "./discussion-rooms";
+export type {
 	ClientMessage as EventBusClientMessage,
 	ServerMessage as EventBusServerMessage,
 } from "./events";
