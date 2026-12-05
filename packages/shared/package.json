@@ -411,6 +411,10 @@
 			"types": "./src/agent-models.ts",
 			"default": "./src/agent-models.ts"
 		},
+		"./model-display": {
+			"types": "./src/model-display.ts",
+			"default": "./src/model-display.ts"
+		},
 		"./billing": {
 			"types": "./src/billing.ts",
 			"default": "./src/billing.ts"

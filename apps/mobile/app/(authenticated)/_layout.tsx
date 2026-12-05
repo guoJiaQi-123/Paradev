@@ -185,6 +185,10 @@ export default function AuthenticatedLayout() {
 					options={settingsScreenOptions(t({ message: "Hosts" }))}
 				/>
 				<Stack.Screen
+					name="settings/models"
+					options={settingsScreenOptions("模型显示")}
+				/>
+				<Stack.Screen
 					name="workspace/[id]/index"
 					options={{
 						headerShown: true,

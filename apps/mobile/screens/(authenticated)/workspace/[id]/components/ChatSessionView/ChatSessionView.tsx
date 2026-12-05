@@ -5,6 +5,7 @@ import {
 	deriveQueuedPrompts,
 	displayText,
 	launchConfigSelections,
+	presetForAnyHarness,
 	runningTurnId,
 } from "@superset/chat/core";
 import type { Decision, UserContent } from "@superset/chat/protocol";
@@ -14,6 +15,7 @@ import {
 	useChatSession,
 	useTimeline,
 } from "@superset/chat/react";
+import { displayConfigOptions } from "@superset/shared/model-display";
 import { randomUUID } from "expo-crypto";
 import { useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -30,6 +32,7 @@ import {
 import { Alert, Pressable, View } from "react-native";
 import { Conversation } from "@/components/ai-elements/conversation";
 import { Text } from "@/components/ui/text";
+import { useModelDisplay } from "@/hooks/useModelDisplay";
 import { showActionSheet } from "@/lib/action-sheet";
 import type { ChatAttachmentPart } from "@/lib/attachments/chatParts";
 import {
@@ -280,6 +283,59 @@ export const ChatSessionView = forwardRef<
 		[chat, confirmedModeId, failAlert, t],
 	);
 
+	// Switching the model mid-chat, as desktop's picker does: the session's own
+	// model setting, through Settings → 模型显示 (hidden out, aliases on).
+	const display = useModelDisplay();
+	const modelOption = useMemo(
+		() =>
+			displayConfigOptions(
+				display,
+				harness ? presetForAnyHarness(harness) : undefined,
+				configOptions ?? [],
+			).find(
+				(option) => option.category === "model" && option.options.length > 0,
+			),
+		[display, harness, configOptions],
+	);
+	const [pendingModel, setPendingModel] = useState<{
+		id: string;
+		from: string | undefined;
+	}>();
+	const currentModelId =
+		pendingModel && pendingModel.from === modelOption?.currentValue
+			? pendingModel.id
+			: modelOption?.currentValue;
+	const modelLabel = modelOption
+		? (modelOption.options.find((option) => option.id === currentModelId)
+				?.label ?? modelOption.label)
+		: null;
+	const pickModel = useCallback(() => {
+		if (!modelOption) return;
+		const choices = modelOption.options;
+		showActionSheet(
+			{
+				options: [
+					...choices.map((option) =>
+						option.id === currentModelId ? `✓ ${option.label}` : option.label,
+					),
+					t({ message: "Cancel" }),
+				],
+				cancelButtonIndex: choices.length,
+			},
+			(index) => {
+				const choice = choices[index];
+				if (!choice || choice.id === currentModelId) return;
+				setPendingModel({ id: choice.id, from: modelOption.currentValue });
+				void chat
+					.setConfigOption(modelOption.id, choice.id)
+					.catch((cause: unknown) => {
+						setPendingModel(undefined);
+						failAlert("没能切换模型")(cause);
+					});
+			},
+		);
+	}, [modelOption, currentModelId, chat, failAlert, t]);
+
 	const steerQueued = useCallback(
 		(itemId: string) =>
 			void chat
@@ -303,6 +359,7 @@ export const ChatSessionView = forwardRef<
 	);
 
 	const actions = {
+		pickModel,
 		selectMode,
 		stop,
 		steerQueued,
@@ -320,6 +377,8 @@ export const ChatSessionView = forwardRef<
 			queuePaused,
 			queuePausedByShutdown,
 			queueControls,
+			model: modelLabel,
+			pickModel: () => actionsRef.current.pickModel(),
 			selectMode: (modeId) => actionsRef.current.selectMode(modeId),
 			stop: () => actionsRef.current.stop(),
 			steerQueued: (itemId) => actionsRef.current.steerQueued(itemId),
@@ -336,6 +395,7 @@ export const ChatSessionView = forwardRef<
 		queuePaused,
 		queuePausedByShutdown,
 		queueControls,
+		modelLabel,
 	]);
 	useEffect(
 		() => () => useActiveChatStore.getState().clear(sessionId),

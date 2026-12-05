@@ -39,6 +39,7 @@ import {
 	Section,
 } from "../AgentFormControls";
 import { AgentIconPicker } from "../AgentIconPicker";
+import { ModelDisplaySection } from "../ModelDisplaySection";
 
 interface AgentDetailProps {
 	config: HostAgentConfig;
@@ -291,6 +292,8 @@ export function AgentDetail({
 						onBlur={handleLabelBlur}
 					/>
 				</Section>
+
+				{isCustom ? null : <ModelDisplaySection presetId={config.presetId} />}
 
 				{isCustom ? (
 					<Section

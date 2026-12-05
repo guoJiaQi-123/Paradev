@@ -11,9 +11,9 @@ import type {
 	HostWorkspacesCacheOps,
 } from "@/hooks/useHostWorkspaces";
 import { useTheme } from "@/hooks/useTheme";
+import { useArchivedAt, useSetArchived } from "@/hooks/useWorkspaceArchive";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/screens/(authenticated)/(home)/new-session/agent";
-import { useArchivedWorkspacesStore } from "@/screens/(authenticated)/stores/archivedWorkspacesStore";
 import { usePinnedWorkspacesStore } from "@/screens/(authenticated)/stores/pinnedWorkspacesStore";
 import {
 	PULL_REQUEST_STATUS,
@@ -97,12 +97,8 @@ export function WorkspaceRow({
 		(state) => workspace.id in state.pinnedAt,
 	);
 	const togglePin = usePinnedWorkspacesStore((state) => state.togglePin);
-	const archived = useArchivedWorkspacesStore(
-		(state) => workspace.id in state.archivedAt,
-	);
-	const toggleArchive = useArchivedWorkspacesStore(
-		(state) => state.toggleArchive,
-	);
+	const archived = workspace.id in useArchivedAt();
+	const setArchived = useSetArchived();
 
 	const state = rowAttention ?? null;
 	const detailParts = rowDetailParts({
@@ -134,7 +130,7 @@ export function WorkspaceRow({
 				pinned={pinned}
 				onTogglePin={() => togglePin(workspace.id)}
 				archived={archived}
-				onToggleArchive={() => toggleArchive(workspace.id)}
+				onToggleArchive={() => setArchived([workspace.id], !archived)}
 				onRename={() => void renameWorkspace()}
 				onDelete={deleteWorkspace}
 				onCopyId={copyId}

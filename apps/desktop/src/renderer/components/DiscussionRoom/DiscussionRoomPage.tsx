@@ -20,6 +20,7 @@ import {
 	topicTitle,
 	transcriptMarkdown,
 } from "@superset/host-service/discussion-rooms";
+import { displayModels } from "@superset/shared/model-display";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -103,6 +104,7 @@ import { CommentBody } from "renderer/components/CommentBody";
 import { useHostProjects } from "renderer/hooks/host-projects/useHostProjects";
 import { useAgentChoices } from "renderer/hooks/useAgentChoices";
 import { useAgentModelCatalog } from "renderer/hooks/useAgentModelCatalog";
+import { useModelDisplay } from "renderer/hooks/useModelDisplay";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useHostUrlResolver } from "./DiscussionRoomsSync";
 import { IssueList, StanceChips } from "./IssueList";
@@ -245,7 +247,15 @@ function useParticipantAgents(hostUrl: string | null) {
 	useEffect(() => {
 		for (const agent of supported) catalogsRef.current[agent.id]?.load();
 	}, [loadKey]);
-	const modelsOf = (agentId: string) => catalogs[agentId]?.models ?? [];
+	const display = useModelDisplay();
+	const modelsOf = (agentId: string) => {
+		const agent = supported.find((a) => a.id === agentId);
+		return displayModels(
+			display,
+			agent?.launchPresetId ?? agent?.presetId,
+			catalogs[agentId]?.models ?? [],
+		);
+	};
 	return { agents: supported, isFetched, modelsOf };
 }
 

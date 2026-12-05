@@ -15,6 +15,9 @@ export interface ActiveChat {
 	/** Paradev closed while it waited, not the user's interrupt. */
 	queuePausedByShutdown: boolean;
 	queueControls: boolean;
+	/** The session's model as the pickers name it; null when it has no model setting. */
+	model: string | null;
+	pickModel: () => void;
 	selectMode: (modeId: string) => void;
 	stop: () => void;
 	steerQueued: (itemId: string) => void;
@@ -32,6 +35,8 @@ const EMPTY: ActiveChat = {
 	queuePaused: false,
 	queuePausedByShutdown: false,
 	queueControls: false,
+	model: null,
+	pickModel: noop,
 	selectMode: noop,
 	stop: noop,
 	steerQueued: noop,

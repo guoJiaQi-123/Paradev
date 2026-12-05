@@ -1,7 +1,9 @@
 import { acpHarnessForPreset } from "@superset/chat/core";
 import { resolveAgentLaunchPresetId } from "@superset/shared/agent-models";
+import { displayModels } from "@superset/shared/model-display";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
+import { useModelDisplay } from "@/hooks/useModelDisplay";
 import { getHostServiceClientByUrl } from "@/lib/host-service/client";
 import { useNewSessionPreferencesStore } from "@/screens/(authenticated)/(home)/home/components/NewChatWidget/stores/newSessionPreferencesStore";
 import { useAcpChatEnabled } from "../useAcpChatEnabled";
@@ -86,26 +88,41 @@ export function useAgentLaunchPreferences(
 	const settled = catalog.isFetched;
 	const defaultModelLabel = catalog.data?.defaultModel?.label;
 	const defaultEffortLabel = catalog.data?.defaultEffort?.label;
-	return useMemo(
-		() => ({
-			...resolveAgentLaunchPreferences(
-				presetId,
-				modelByAgent,
-				effortByAgent,
-				discoveredModels,
-				settled,
-			),
-			defaultModelLabel,
-			defaultEffortLabel,
-		}),
-		[
+	const display = useModelDisplay();
+	return useMemo(() => {
+		const resolved = resolveAgentLaunchPreferences(
 			presetId,
 			modelByAgent,
 			effortByAgent,
 			discoveredModels,
 			settled,
+		);
+		// Settings → 模型显示: hidden models out (the pick stays), aliases on.
+		const model = resolved.model
+			? (displayModels(
+					display,
+					presetId,
+					[resolved.model],
+					resolved.model.id,
+				)[0] ?? resolved.model)
+			: resolved.model;
+		return {
+			...resolved,
+			models:
+				resolved.models &&
+				displayModels(display, presetId, resolved.models, model?.id),
+			model,
 			defaultModelLabel,
 			defaultEffortLabel,
-		],
-	);
+		};
+	}, [
+		display,
+		presetId,
+		modelByAgent,
+		effortByAgent,
+		discoveredModels,
+		settled,
+		defaultModelLabel,
+		defaultEffortLabel,
+	]);
 }

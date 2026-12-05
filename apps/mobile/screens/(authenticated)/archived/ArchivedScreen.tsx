@@ -2,15 +2,15 @@ import { useMemo } from "react";
 import { ScrollView } from "react-native";
 import { Text } from "@/components/ui/text";
 import { useHostsWorkspaces } from "@/hooks/useHostWorkspaces";
+import { useArchivedAt } from "@/hooks/useWorkspaceArchive";
 import { WorkspaceRow } from "@/screens/(authenticated)/(home)/home/components/WorkspaceRow";
 import { useScopeSelection } from "@/screens/(authenticated)/(home)/hooks/useScopeSelection";
-import { useArchivedWorkspacesStore } from "@/screens/(authenticated)/stores/archivedWorkspacesStore";
 
 /** What home's places archived on this phone, last archived first. */
 export function ArchivedScreen() {
 	const { hosts } = useScopeSelection();
 	const { workspaces, cache } = useHostsWorkspaces(hosts);
-	const archivedAt = useArchivedWorkspacesStore((state) => state.archivedAt);
+	const archivedAt = useArchivedAt();
 	const archived = useMemo(
 		() =>
 			workspaces

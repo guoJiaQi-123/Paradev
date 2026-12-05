@@ -14,12 +14,12 @@ import { Pressable, ScrollView, View } from "react-native";
 import { Text } from "@/components/ui/text";
 import { useHostProjects } from "@/hooks/useHostProjects";
 import { useTheme } from "@/hooks/useTheme";
+import { useArchivedAt, useSetArchived } from "@/hooks/useWorkspaceArchive";
 import { useWorkspaceHost } from "@/hooks/useWorkspaceHost";
 import { HeaderToolbar } from "@/lib/navigation";
 import { isSandboxHost } from "@/lib/sandbox-access";
 import { ProjectAvatar } from "@/screens/(authenticated)/(home)/filter/components/ProjectAvatar";
 import { anchorOf } from "@/screens/(authenticated)/components/ToolbarAnchor";
-import { useArchivedWorkspacesStore } from "@/screens/(authenticated)/stores/archivedWorkspacesStore";
 import { usePinnedWorkspacesStore } from "@/screens/(authenticated)/stores/pinnedWorkspacesStore";
 import { useWorkspaceChangeset } from "../hooks/useWorkspaceChangeset";
 import { useWorkspaceHeaderActions } from "../hooks/useWorkspaceHeaderActions";
@@ -101,12 +101,9 @@ export function WorkspaceActionsSheet() {
 		id ? id in state.pinnedAt : false,
 	);
 	const togglePin = usePinnedWorkspacesStore((state) => state.togglePin);
-	const archived = useArchivedWorkspacesStore((state) =>
-		id ? id in state.archivedAt : false,
-	);
-	const toggleArchive = useArchivedWorkspacesStore(
-		(state) => state.toggleArchive,
-	);
+	const archivedAt = useArchivedAt();
+	const archived = id ? id in archivedAt : false;
+	const setArchived = useSetArchived();
 	const shareRef = useRef<ViewInstance>(null);
 
 	const isCloud = host !== null && isSandboxHost(host.machineId);
@@ -169,7 +166,7 @@ export function WorkspaceActionsSheet() {
 									color={archived ? theme.background : theme.foreground}
 								/>
 							}
-							onPress={() => id && toggleArchive(id)}
+							onPress={() => id && setArchived([id], !archived)}
 						/>
 					) : null}
 					<CircleAction

@@ -288,6 +288,24 @@ export function SettingsScreen() {
 					<ListRow
 						icon={
 							<Ionicons
+								name="options-outline"
+								size={20}
+								color={theme.mutedForeground}
+							/>
+						}
+						label="模型显示"
+						trailing={
+							<Ionicons
+								name="chevron-forward"
+								size={18}
+								color={theme.mutedForeground}
+							/>
+						}
+						onPress={() => router.push("/(authenticated)/settings/models")}
+					/>
+					<ListRow
+						icon={
+							<Ionicons
 								name="desktop-outline"
 								size={20}
 								color={theme.mutedForeground}

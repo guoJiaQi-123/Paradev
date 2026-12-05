@@ -511,9 +511,12 @@ export function WorkspaceScreen() {
 	);
 	const activeRow = rows.find((row) => row.terminalId === activeTerminalId);
 	const activeIsChat = activeRow?.kind === "chat";
-	const { running: chatRunning, stop: stopChat } = useActiveChat(
-		activeIsChat ? activeTerminalId : null,
-	);
+	const {
+		running: chatRunning,
+		stop: stopChat,
+		model: chatModel,
+		pickModel: pickChatModel,
+	} = useActiveChat(activeIsChat ? activeTerminalId : null);
 	const slashCommands = useSlashCommands({
 		machineId: host?.machineId ?? null,
 		hostUrl,
@@ -1346,6 +1349,12 @@ export function WorkspaceScreen() {
 					sendsAttachments={activeIsChat}
 					canStop={activeIsChat && chatRunning}
 					onStop={stopChat}
+					selectedModel={
+						activeIsChat && chatModel
+							? { id: "model", label: chatModel }
+							: undefined
+					}
+					onModelPress={pickChatModel}
 				/>
 			) : null}
 			<ToolbarAnchor ref={shareAnchorRef} />

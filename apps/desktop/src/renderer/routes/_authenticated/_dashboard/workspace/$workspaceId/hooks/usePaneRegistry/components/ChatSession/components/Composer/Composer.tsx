@@ -771,6 +771,7 @@ export const Composer = memo(function Composer({
 								)}
 								{configOptions && onSetConfigOption && (
 									<ModelPicker
+										presetId={presetId}
 										agentSwitcher={agentSwitcher}
 										configOptions={configOptions}
 										hideEffortLabel={footerTier >= 1}

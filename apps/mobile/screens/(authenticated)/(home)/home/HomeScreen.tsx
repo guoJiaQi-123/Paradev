@@ -31,6 +31,7 @@ import {
 } from "@/hooks/useHostWorkspaces";
 import { useOrgHosts } from "@/hooks/useOrgHosts";
 import { useReadableInset } from "@/hooks/useReadableInset";
+import { useArchivedAt, useSetArchived } from "@/hooks/useWorkspaceArchive";
 import { useSession } from "@/lib/auth/client";
 import { errorCopy } from "@/lib/errors";
 import { listSideInset } from "@/lib/layout";
@@ -48,7 +49,6 @@ import {
 import { workspaceSortTime } from "@/screens/(authenticated)/(home)/utils/workspaceSortTime";
 import { HeaderNotice } from "@/screens/(authenticated)/components/HeaderNotice";
 import { useOrganizations } from "@/screens/(authenticated)/hooks/useOrganizations";
-import { useArchivedWorkspacesStore } from "@/screens/(authenticated)/stores/archivedWorkspacesStore";
 import { useLastWorkspaceStore } from "@/screens/(authenticated)/stores/lastWorkspaceStore";
 import { usePinnedWorkspacesStore } from "@/screens/(authenticated)/stores/pinnedWorkspacesStore";
 import {
@@ -106,6 +106,7 @@ function homeListEntryKey(entry: HomeListEntry): string {
 }
 
 const NOTICE_MS = 1500;
+const IDLE_ARCHIVE_DAYS = 7;
 
 /** Archived rows leave home; they wait under 已归档. */
 const withoutArchived = (
@@ -174,7 +175,7 @@ export function HomeScreen() {
 	const cloudInMulti = multiScope && cloudSelected;
 	const [needsMeActive, setNeedsMeActive] = useState(false);
 	const pinnedAt = usePinnedWorkspacesStore((state) => state.pinnedAt);
-	const archivedAt = useArchivedWorkspacesStore((state) => state.archivedAt);
+	const archivedAt = useArchivedAt();
 	const lastWorkspaceId = useLastWorkspaceStore((state) => state.workspaceId);
 	const {
 		workspaces,
@@ -374,6 +375,38 @@ export function HomeScreen() {
 		() => workspaces.filter((w) => w.id in archivedAt).length,
 		[workspaces, archivedAt],
 	);
+	// One-tap cleanup: what nobody has touched for a week, isn't pinned, and
+	// has no agent working or waiting.
+	const setArchived = useSetArchived();
+	const idleIds = useMemo(() => {
+		const cutoff = Date.now() - IDLE_ARCHIVE_DAYS * 24 * 60 * 60 * 1000;
+		return workspaces
+			.filter((w) => {
+				if (w.id in archivedAt || w.id in pinnedAt) return false;
+				const attention = attentionByWorkspace.get(w.id);
+				if (attention === "working" || attention === "permission") return false;
+				const terminalTimes = (terminalsByWorkspace.get(w.id) ?? []).map(
+					(row) => row.ts,
+				);
+				return workspaceSortTime(w, "active", terminalTimes) < cutoff;
+			})
+			.map((w) => w.id);
+	}, [
+		workspaces,
+		archivedAt,
+		pinnedAt,
+		attentionByWorkspace,
+		terminalsByWorkspace,
+	]);
+	const archiveIdle = () =>
+		Alert.alert(
+			`归档 ${idleIds.length} 个工作区？`,
+			`超过 ${IDLE_ARCHIVE_DAYS} 天没动、没置顶、也没有 agent 在跑的工作区会收进「已归档」，电脑上也一起收起。随时可以取消归档。`,
+			[
+				{ text: "取消", style: "cancel" },
+				{ text: "归档", onPress: () => setArchived(idleIds, true) },
+			],
+		);
 	const {
 		items: listItems,
 		needsMeTotal,
@@ -715,15 +748,27 @@ export function HomeScreen() {
 						)
 					}
 					ListFooterComponent={
-						!cloudScope && archivedCount > 0 ? (
-							<Pressable
-								className="items-center py-5"
-								onPress={() => router.push("/(authenticated)/archived")}
-							>
-								<Text className="text-muted-foreground text-[14px]">
-									已归档 · {archivedCount}
-								</Text>
-							</Pressable>
+						!cloudScope && (archivedCount > 0 || idleIds.length > 0) ? (
+							<View className="items-center gap-1 py-5">
+								{idleIds.length > 0 ? (
+									<Pressable className="py-1.5" onPress={archiveIdle}>
+										<Text className="text-primary text-[14px]">
+											归档 {idleIds.length} 个超过 {IDLE_ARCHIVE_DAYS}{" "}
+											天没动的工作区
+										</Text>
+									</Pressable>
+								) : null}
+								{archivedCount > 0 ? (
+									<Pressable
+										className="py-1.5"
+										onPress={() => router.push("/(authenticated)/archived")}
+									>
+										<Text className="text-muted-foreground text-[14px]">
+											已归档 · {archivedCount}
+										</Text>
+									</Pressable>
+								) : null}
+							</View>
 						) : null
 					}
 					viewabilityConfig={VIEWABILITY_CONFIG}

@@ -100,6 +100,9 @@ interface TerminalComposerProps {
 	onModeSelect?: (modeId: string) => void;
 	canStop?: boolean;
 	onStop?: () => void;
+	/** A chat's model, shown in the expanded toolbar; pressing it opens the list. */
+	selectedModel?: { id: string; label: string };
+	onModelPress?: () => void;
 	/** Hand attachments over as they are, not as worktree paths. */
 	sendsAttachments?: boolean;
 }
@@ -145,6 +148,8 @@ export const TerminalComposer = forwardRef<
 		onModeSelect,
 		canStop,
 		onStop,
+		selectedModel,
+		onModelPress,
 		sendsAttachments = false,
 	},
 	ref,
@@ -281,6 +286,8 @@ export const TerminalComposer = forwardRef<
 				onModeSelect={onModeSelect}
 				canStop={canStop}
 				onStop={onStop}
+				selectedModel={selectedModel}
+				onModelPress={onModelPress}
 				showAttachments={allowAttachments}
 				quickKeys={quickKeys}
 				sessionTabs={sessionTabs}

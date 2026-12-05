@@ -1,6 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { SessionConfigOption } from "@superset/chat/protocol";
 import {
+	displayConfigOptions,
+	displayModels,
+} from "@superset/shared/model-display";
+import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
@@ -18,6 +22,7 @@ import {
 	getPresetIcon,
 	useIsDarkTheme,
 } from "renderer/assets/app-icons/preset-icons";
+import { useModelDisplay } from "renderer/hooks/useModelDisplay";
 import {
 	MENU_PANEL_CLASS,
 	MENU_ROW_CLASS,
@@ -35,6 +40,8 @@ import { ModelPanel } from "./components/ModelPanel";
 import type { AgentSwitcher } from "./types";
 
 export type ModelPickerProps = {
+	/** The agent the options belong to, for the model display settings. */
+	presetId?: string;
 	configOptions: SessionConfigOption[];
 	onSelect: (configId: string, value: string) => void;
 	agentSwitcher?: AgentSwitcher;
@@ -50,8 +57,9 @@ const TRAIT_ROW_CLASS = cn(
 );
 
 export function ModelPicker({
-	agentSwitcher,
-	configOptions,
+	presetId,
+	agentSwitcher: rawAgentSwitcher,
+	configOptions: rawConfigOptions,
 	hideEffortLabel,
 	hideModelLabel,
 	onOpenChange,
@@ -62,6 +70,28 @@ export function ModelPicker({
 	const searchRef = useRef<HTMLInputElement>(null);
 	const settingsRef = useRef<HTMLDivElement>(null);
 	const isDark = useIsDarkTheme();
+	// Settings → Agents → 模型显示: hidden models out, aliases on.
+	const display = useModelDisplay();
+	const configOptions = useMemo(
+		() =>
+			displayConfigOptions(
+				display,
+				presetId ?? rawAgentSwitcher?.currentPresetId,
+				rawConfigOptions,
+			),
+		[display, presetId, rawAgentSwitcher?.currentPresetId, rawConfigOptions],
+	);
+	const agentSwitcher = useMemo(
+		() =>
+			rawAgentSwitcher && {
+				...rawAgentSwitcher,
+				agents: rawAgentSwitcher.agents.map((agent) => ({
+					...agent,
+					models: displayModels(display, agent.presetId, agent.models),
+				})),
+			},
+		[display, rawAgentSwitcher],
+	);
 	const settled = useMemo(
 		() =>
 			Object.fromEntries(
