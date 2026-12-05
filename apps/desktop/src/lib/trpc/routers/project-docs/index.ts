@@ -1,296 +1,139 @@
-import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
-import { dialog, shell } from "electron";
+import { readFile } from "node:fs/promises";
+import { basename, extname, join } from "node:path";
+import { dialog } from "electron";
+import { SUPERSET_HOME_DIR } from "main/lib/app-environment";
 import { z } from "zod";
-import { publicProcedure, router } from "..";
-import { getProcessEnvWithShellPath } from "./utils/shell-env";
+import { publicProcedure, router } from "../..";
+import { checkHtml } from "./check-html";
+import {
+	asPage,
+	collectPages,
+	docSchema,
+	PAGE_LIMIT,
+	type ProjectDocsItem,
+	type ProjectDocsSpace,
+	parseRows,
+	spaceSchema,
+} from "./data";
+import { callTool, login, prewarm } from "./mcp";
+import { createDocsStore } from "./store";
 
-const execFileAsync = promisify(execFile);
+export type { ProjectDocsItem, ProjectDocsSpace } from "./data";
 
-const APP_BASE_URL = "https://bytedance.feishuapp.com/app/app_17ht39p2fw7";
+const MAX_HTML_BYTES = 32 * 1024 * 1024;
+// Bursts of requests (several windows, remounts) share one fetch; each page visit still revalidates.
+const LIST_TTL_MS = 30_000;
 
-const CLI_CANDIDATES = [
-	join(
-		homedir(),
-		".agents",
-		"skills",
-		"project-html-docs",
-		"scripts",
-		"project_docs_cli.py",
-	),
-	join(
-		homedir(),
-		".pi",
-		"agent",
-		"skills",
-		"project-html-docs",
-		"scripts",
-		"project_docs_cli.py",
-	),
-	join(
-		homedir(),
-		".codex",
-		"skills",
-		"project-html-docs",
-		"scripts",
-		"project_docs_cli.py",
-	),
-	join(
-		homedir(),
-		".claude",
-		"skills",
-		"project-html-docs",
-		"scripts",
-		"project_docs_cli.py",
-	),
-];
+const store = createDocsStore(join(SUPERSET_HOME_DIR, "project-docs-cache"));
 
-function findCliPath(): string | null {
-	for (const candidate of CLI_CANDIDATES) {
-		if (existsSync(candidate)) return candidate;
-	}
-	return null;
+interface Cached<T> {
+	items: T[];
+	skipped: number;
+	at: number;
 }
+let spacesCache: Cached<ProjectDocsSpace> | null = null;
+let docsCache: Cached<ProjectDocsItem> | null = null;
+// Pages the document list took last time: that many are fetched at once next time.
+let docPagesGuess = 2;
 
-const spaceSchema = z.object({
-	id: z.string(),
-	name: z.string(),
-	description: z.string().nullable().optional(),
-	role: z.string().nullable().optional(),
-	startDate: z.string().nullable().optional(),
-	endDate: z.string().nullable().optional(),
-	documentCount: z.number().default(0),
-	permission: z.string().optional(),
-	url: z.string().optional(),
-});
-
-const docItemSchema = z.object({
-	id: z.string(),
-	name: z.string(),
-	projectId: z.string(),
-	projectName: z.string(),
-	folderPath: z.string().default(""),
-	parentId: z.string().nullable().optional(),
-	fileSize: z.number().default(0),
-	updatedAt: z.string(),
-	canEdit: z.boolean().optional(),
-	previewUrl: z.string().optional(),
-	workspaceUrl: z.string().optional(),
-});
-
-export type ProjectDocsSpace = z.infer<typeof spaceSchema>;
-export type ProjectDocsItem = z.infer<typeof docItemSchema>;
-
-const LIST_TTL_MS = 5 * 60_000;
-const HTML_TTL_MS = 5 * 60_000;
-
-let spacesCache: { data: ProjectDocsSpace[]; expiresAt: number } | null = null;
-const docsCache = new Map<
-	string,
-	{ data: ProjectDocsItem[]; expiresAt: number }
->();
-const htmlCache = new Map<
-	string,
-	{
-		html: string;
-		updatedAt: string;
-		document: {
-			id: string;
-			name: string;
-			projectId: string;
-			projectName: string;
-			fileSize: number;
-			updatedAt: string;
-			previewUrl: string;
-			workspaceUrl: string;
-		};
-		expiresAt: number;
-	}
->();
-
-function invalidateListCaches() {
-	spacesCache = null;
-	docsCache.clear();
-}
-
-function parseJsonOutput(stdout: string): Record<string, unknown> {
-	const trimmed = stdout.trim();
-	const start = trimmed.indexOf("{");
-	if (start === -1) {
-		throw new Error("CLI 未返回有效的 JSON 数据");
-	}
-	return JSON.parse(trimmed.slice(start)) as Record<string, unknown>;
-}
-
-// Read requests from multiple windows share one CLI invocation. Writes are
-// never deduplicated or retried automatically.
-const pendingReads = new Map<string, Promise<Record<string, unknown>>>();
-function runCli(args: string[], timeoutMs = 90_000): Promise<Record<string, unknown>> {
-	if (!["list-spaces", "list-docs", "download"].includes(args[0] ?? "")) {
-		return executeCli(args, timeoutMs);
-	}
-	const key = JSON.stringify(args);
-	const pending = pendingReads.get(key);
+// Reads asked for while the same read is in flight share it. Writes never do.
+const inflight = new Map<string, Promise<unknown>>();
+function shared<T>(key: string, work: () => Promise<T>): Promise<T> {
+	const pending = inflight.get(key) as Promise<T> | undefined;
 	if (pending) return pending;
-	const work = executeCli(args, timeoutMs).finally(() => pendingReads.delete(key));
-	pendingReads.set(key, work);
-	return work;
+	const run = work().finally(() => inflight.delete(key));
+	inflight.set(key, run);
+	return run;
 }
 
-async function executeCli(
-	args: string[],
-	timeoutMs: number,
-): Promise<Record<string, unknown>> {
-	const cliPath = findCliPath();
-	if (!cliPath) {
-		throw new Error(
-			"未找到 project_docs_cli.py，请先安装 project-html-docs skill",
+function errorMessage(err: unknown) {
+	return err instanceof Error ? err.message : String(err);
+}
+
+function invalidateLists() {
+	spacesCache = null;
+	docsCache = null;
+}
+
+async function fetchAll(tool: string, guess: number) {
+	return collectPages(
+		async (cursor) =>
+			asPage(
+				await callTool(
+					tool,
+					cursor ? { limit: PAGE_LIMIT, cursor } : { limit: PAGE_LIMIT },
+				),
+			),
+		guess,
+	);
+}
+
+async function loadSpaces(force?: boolean) {
+	if (!force && spacesCache && Date.now() - spacesCache.at < LIST_TTL_MS)
+		return spacesCache;
+	return shared("spaces", async () => {
+		const { items } = await fetchAll("spaces", 1);
+		spacesCache = { ...parseRows(spaceSchema, items), at: Date.now() };
+		void store
+			.writeSnapshot({ spaces: spacesCache.items })
+			.catch(() => undefined);
+		return spacesCache;
+	});
+}
+
+async function loadDocs(force?: boolean) {
+	if (!force && docsCache && Date.now() - docsCache.at < LIST_TTL_MS)
+		return docsCache;
+	return shared("docs", async () => {
+		const { items, pages } = await fetchAll("documents_list", docPagesGuess);
+		docPagesGuess = pages;
+		const parsed = parseRows(docSchema, items);
+		parsed.items.sort(
+			(a, b) => Date.parse(b.updatedAt || "0") - Date.parse(a.updatedAt || "0"),
 		);
-	}
-	const env = await getProcessEnvWithShellPath();
-	try {
-		const { stdout } = await execFileAsync("/usr/bin/python3", [cliPath, ...args], {
-			timeout: timeoutMs,
-			maxBuffer: 40 * 1024 * 1024,
-			env,
-		});
-		const parsed = parseJsonOutput(stdout);
-		if (parsed.ok !== true) {
-			throw new Error(
-				typeof parsed.error === "string" ? parsed.error : "妙搭项目文档台调用失败",
-			);
-		}
-		return parsed;
-	} catch (err) {
-		const execErr = err as {
-			stderr?: string;
-			stdout?: string;
-			message?: string;
-			killed?: boolean;
-		};
-		if (execErr.killed) {
-			throw new Error("请求项目文档台超时，请稍后重试或检查登录状态");
-		}
-		for (const stream of [execErr.stderr, execErr.stdout]) {
-			if (!stream) continue;
-			const start = stream.lastIndexOf("{");
-			if (start !== -1) {
-				try {
-					const parsed = JSON.parse(stream.slice(start)) as { error?: string };
-					if (parsed.error) throw new Error(parsed.error);
-				} catch (inner) {
-					if (inner instanceof Error && inner.message !== "Unexpected token") {
-						if (!inner.message.includes("JSON")) throw inner;
-					}
-				}
-			}
-		}
-		throw new Error(
-			execErr.message || "调用 project_docs_cli.py 失败，请检查网络连接与登录状态",
-		);
-	}
+		docsCache = { ...parsed, at: Date.now() };
+		void store
+			.writeSnapshot({ documents: docsCache.items })
+			.catch(() => undefined);
+		return docsCache;
+	});
 }
 
 export const createProjectDocsRouter = () => {
+	// Size the first speculative page fetch from what the disk remembers.
+	void store.readSnapshot().then((s) => {
+		if (s?.documents.length)
+			docPagesGuess = Math.ceil(s.documents.length / PAGE_LIMIT);
+	});
+	setTimeout(prewarm, 5_000).unref?.();
+
 	return router({
+		/** Last known lists from disk, for painting before the network answers. */
+		snapshot: publicProcedure.query(() => store.readSnapshot()),
+
 		listSpaces: publicProcedure
 			.input(z.object({ forceRefresh: z.boolean().optional() }).optional())
 			.query(async ({ input }) => {
-				const cliAvailable = findCliPath() !== null;
-				if (!cliAvailable) {
-					return {
-						spaces: [] as ProjectDocsSpace[],
-						cliAvailable: false,
-						appUrl: APP_BASE_URL,
-						error: "未找到 project_docs_cli.py，请先安装 project-html-docs skill",
-					};
-				}
-				if (
-					!input?.forceRefresh &&
-					spacesCache &&
-					spacesCache.expiresAt > Date.now()
-				) {
-					return {
-						spaces: spacesCache.data,
-						cliAvailable: true,
-						appUrl: APP_BASE_URL,
-						error: null,
-					};
-				}
 				try {
-					const res = await runCli(["list-spaces"]);
-					const rawSpaces = Array.isArray(res.spaces) ? res.spaces : [];
-					const spaces = rawSpaces
-						.map((item) => spaceSchema.safeParse(item))
-						.filter((r) => r.success)
-						.map((r) => r.data);
-					spacesCache = { data: spaces, expiresAt: Date.now() + LIST_TTL_MS };
-					return {
-						spaces,
-						cliAvailable: true,
-						appUrl: APP_BASE_URL,
-						error: null,
-					};
+					const { items, skipped } = await loadSpaces(input?.forceRefresh);
+					return { spaces: items, skipped, error: null };
 				} catch (err) {
-					return {
-						spaces: spacesCache?.data ?? [],
-						cliAvailable: true,
-						appUrl: APP_BASE_URL,
-						error: err instanceof Error ? err.message : String(err),
-					};
+					const fallback =
+						spacesCache?.items ?? (await store.readSnapshot())?.spaces ?? [];
+					return { spaces: fallback, skipped: 0, error: errorMessage(err) };
 				}
 			}),
 
 		listDocs: publicProcedure
-			.input(
-				z
-					.object({
-						space: z.string().optional(),
-						query: z.string().optional(),
-						forceRefresh: z.boolean().optional(),
-					})
-					.optional(),
-			)
+			.input(z.object({ forceRefresh: z.boolean().optional() }).optional())
 			.query(async ({ input }) => {
-				const space = input?.space?.trim() || undefined;
-				const query = input?.query?.trim() || undefined;
-				const cacheKey = JSON.stringify([space ?? "", query ?? ""]);
-				const cached = docsCache.get(cacheKey);
-				if (
-					!input?.forceRefresh &&
-					cached &&
-					cached.expiresAt > Date.now()
-				) {
-					return { documents: cached.data, error: null };
-				}
 				try {
-					const args = ["list-docs"];
-					if (space) args.push("--space", space);
-					if (query) args.push("--query", query);
-					const res = await runCli(args);
-					const rawDocs = Array.isArray(res.documents) ? res.documents : [];
-					const documents = rawDocs
-						.map((item) => docItemSchema.safeParse(item))
-						.filter((r) => r.success)
-						.map((r) => r.data)
-						.sort(
-							(a, b) =>
-								Date.parse(b.updatedAt || "0") - Date.parse(a.updatedAt || "0"),
-						);
-					docsCache.set(cacheKey, {
-						data: documents,
-						expiresAt: Date.now() + LIST_TTL_MS,
-					});
-					return { documents, error: null };
+					const { items, skipped } = await loadDocs(input?.forceRefresh);
+					return { documents: items, skipped, error: null };
 				} catch (err) {
-					return {
-						documents: cached?.data ?? [],
-						error: err instanceof Error ? err.message : String(err),
-					};
+					const fallback =
+						docsCache?.items ?? (await store.readSnapshot())?.documents ?? [];
+					return { documents: fallback, skipped: 0, error: errorMessage(err) };
 				}
 			}),
 
@@ -303,62 +146,36 @@ export const createProjectDocsRouter = () => {
 				}),
 			)
 			.query(async ({ input }) => {
-				const cached = htmlCache.get(input.documentId);
-				if (
-					!input.forceRefresh &&
-					cached &&
-					cached.expiresAt > Date.now() &&
-					(!input.updatedAt || cached.updatedAt === input.updatedAt)
-				) {
-					return {
-						html: cached.html,
-						document: cached.document,
-						error: null,
-					};
+				const { documentId, updatedAt } = input;
+				if (!input.forceRefresh) {
+					const hit = await store.readHtml(documentId, updatedAt);
+					if (hit) return { ...hit, error: null };
 				}
-				const tmpFile = join(
-					tmpdir(),
-					`paradev-project-doc-${input.documentId}-${Date.now()}.html`,
-				);
 				try {
-					const res = await runCli([
-						"download",
-						input.documentId,
-						"--output",
-						tmpFile,
-					]);
-					const html = await readFile(tmpFile, "utf8");
-					const rawDoc = (res.document ?? {}) as Record<string, unknown>;
-					const docInfo = {
-						id: String(rawDoc.id ?? input.documentId),
-						name: String(rawDoc.name ?? "Untitled"),
-						projectId: String(rawDoc.project_id ?? ""),
-						projectName: String(rawDoc.project_name ?? ""),
-						fileSize: Number(rawDoc.file_size ?? 0),
-						updatedAt: String(rawDoc.updated_at ?? input.updatedAt ?? ""),
-						previewUrl: String(
-							rawDoc.preview_url ?? `${APP_BASE_URL}/view/${input.documentId}`,
-						),
-						workspaceUrl: String(
-							rawDoc.workspace_preview_url ??
-								`${APP_BASE_URL}?doc=${input.documentId}`,
-						),
-					};
-					htmlCache.set(input.documentId, {
-						html,
-						updatedAt: docInfo.updatedAt,
-						document: docInfo,
-						expiresAt: Date.now() + HTML_TTL_MS,
+					return await shared(`read:${documentId}`, async () => {
+						const res = await callTool(
+							"document_read",
+							{ documentId },
+							120_000,
+						);
+						const html = typeof res.html === "string" ? res.html : "";
+						const doc = (res.document ?? {}) as { updatedAt?: unknown };
+						const version =
+							typeof doc.updatedAt === "string"
+								? doc.updatedAt
+								: (updatedAt ?? "");
+						await store
+							.writeHtml(documentId, version, html)
+							.catch(() => undefined);
+						return { html, updatedAt: version, error: null };
 					});
-					return { html, document: docInfo, error: null };
 				} catch (err) {
+					const stale = await store.readHtml(documentId);
 					return {
-						html: cached?.html ?? null,
-						document: cached?.document ?? null,
-						error: err instanceof Error ? err.message : String(err),
+						html: stale?.html ?? null,
+						updatedAt: stale?.updatedAt ?? null,
+						error: errorMessage(err),
 					};
-				} finally {
-					await rm(tmpFile, { force: true }).catch(() => undefined);
 				}
 			}),
 
@@ -370,45 +187,45 @@ export const createProjectDocsRouter = () => {
 				}),
 			)
 			.mutation(async ({ input }) => {
-				const args = ["share", "--document", input.documentId];
-				if (input.membersOnly) args.push("--members-only");
-				const res = await runCli(args);
+				const res = await callTool("share", {
+					documentId: input.documentId,
+					scope: input.membersOnly ? "members" : "link",
+				});
 				const url = typeof res.url === "string" ? res.url : "";
-				const shareId = typeof res.shareId === "string" ? res.shareId : "";
 				if (!url) throw new Error("未返回分享链接");
-				return { url, shareId };
+				return {
+					url,
+					shareId: typeof res.shareId === "string" ? res.shareId : "",
+				};
 			}),
 
 		ensureSpace: publicProcedure
 			.input(
 				z.object({
-					name: z.string().min(1),
+					name: z.string().trim().min(1),
 					description: z.string().optional(),
 				}),
 			)
 			.mutation(async ({ input }) => {
-				const args = ["ensure-space", "--name", input.name.trim()];
-				if (input.description?.trim()) {
-					args.push("--description", input.description.trim());
-				}
-				const res = await runCli(args);
-				invalidateListCaches();
+				const description = input.description?.trim();
+				const res = await callTool("ensure_space", {
+					name: input.name,
+					...(description ? { description } : {}),
+				});
+				invalidateLists();
 				return res;
 			}),
 
 		pickHtmlFile: publicProcedure.mutation(async ({ ctx }) => {
+			const options = {
+				title: "选择要上传的 HTML 文件",
+				properties: ["openFile" as const],
+				filters: [{ name: "HTML Files", extensions: ["html", "htm"] }],
+			};
 			const win = ctx.senderWindow;
 			const result = win
-				? await dialog.showOpenDialog(win, {
-						title: "选择要上传的 HTML 文件",
-						properties: ["openFile"],
-						filters: [{ name: "HTML Files", extensions: ["html", "htm"] }],
-					})
-				: await dialog.showOpenDialog({
-						title: "选择要上传的 HTML 文件",
-						properties: ["openFile"],
-						filters: [{ name: "HTML Files", extensions: ["html", "htm"] }],
-					});
+				? await dialog.showOpenDialog(win, options)
+				: await dialog.showOpenDialog(options);
 			if (result.canceled || result.filePaths.length === 0) {
 				return { canceled: true as const, path: null };
 			}
@@ -418,50 +235,58 @@ export const createProjectDocsRouter = () => {
 		uploadFile: publicProcedure
 			.input(
 				z.object({
-					space: z.string().min(1),
-					filePath: z.string().min(1),
+					space: z.string().trim().min(1),
+					filePath: z.string().trim().min(1),
 					title: z.string().optional(),
 				}),
 			)
 			.mutation(async ({ input }) => {
-				const args = [
-					"upload",
-					"--space",
-					input.space.trim(),
-					"--file",
-					input.filePath.trim(),
-				];
-				if (input.title?.trim()) {
-					args.push("--title", input.title.trim());
+				if (
+					![".html", ".htm"].includes(extname(input.filePath).toLowerCase())
+				) {
+					throw new Error("只支持 .html/.htm 文件");
 				}
-				const res = await runCli(args, 120_000);
-				invalidateListCaches();
+				const raw = await readFile(input.filePath);
+				if (raw.length === 0 || raw.length > MAX_HTML_BYTES) {
+					throw new Error("HTML 不能为空，且不能超过 32 MB");
+				}
+				const html = raw.toString("utf8");
+				const check = checkHtml(html);
+				const res = await callTool(
+					"archive",
+					{
+						space: input.space,
+						name:
+							input.title?.trim() ||
+							basename(input.filePath, extname(input.filePath)),
+						html,
+					},
+					180_000,
+				);
+				invalidateLists();
 				const doc = (res.document ?? {}) as Record<string, unknown>;
-				if (typeof doc.id === "string") {
-					htmlCache.delete(doc.id);
+				const id = typeof doc.id === "string" ? doc.id : "";
+				// The new version is already here; opening it right away needs no download.
+				if (id && typeof doc.updatedAt === "string") {
+					await store.writeHtml(id, doc.updatedAt, html).catch(() => undefined);
 				}
 				return {
 					action: String(res.action ?? "uploaded"),
-					documentId: String(doc.id ?? ""),
+					documentId: id,
 					name: String(doc.name ?? ""),
-					previewUrl: String(doc.preview_url ?? ""),
-					check: res.check as
-						| { passed: boolean; errors: number; warnings: number }
-						| undefined,
+					previewUrl: String(doc.previewUrl ?? ""),
+					check: {
+						passed: check.passed,
+						errors: check.errors,
+						warnings: check.warnings,
+					},
 				};
 			}),
 
 		login: publicProcedure.mutation(async () => {
-			const res = await runCli(["login"], 330_000);
-			invalidateListCaches();
-			return res;
+			const session = await login();
+			invalidateLists();
+			return session;
 		}),
-
-		openExternal: publicProcedure
-			.input(z.object({ url: z.string().url() }))
-			.mutation(async ({ input }) => {
-				await shell.openExternal(input.url);
-				return { ok: true };
-			}),
 	});
 };

@@ -62,6 +62,9 @@ const APP_BASE_URL = "https://bytedance.feishuapp.com/app/app_17ht39p2fw7";
 const DEFAULT_LAYOUT = [18, 24, 58];
 const SPACE_STORAGE_KEY = "paradev.projectDocs.selectedSpace";
 const DOC_STORAGE_KEY = "paradev.projectDocs.selectedDoc";
+// Hovering a report starts its download; huge ones wait for a real click.
+const PREFETCH_MAX_BYTES = 5 * 1024 * 1024;
+const PREFETCH_DELAY_MS = 120;
 
 function SearchInput({
 	value,
@@ -188,14 +191,26 @@ export function ProjectDocsPage() {
 
 	const utils = electronTrpc.useUtils();
 
-	const spacesQuery = electronTrpc.projectDocs.listSpaces.useQuery(undefined, {
-		staleTime: 60_000,
+	// Paint the last known lists from disk at once; the network result replaces them when it lands.
+	const snapshot = electronTrpc.projectDocs.snapshot.useQuery(undefined, {
+		staleTime: Number.POSITIVE_INFINITY,
 		refetchOnWindowFocus: false,
+	}).data;
+
+	const spacesQuery = electronTrpc.projectDocs.listSpaces.useQuery(undefined, {
+		staleTime: 30_000,
+		refetchOnWindowFocus: false,
+		placeholderData: snapshot
+			? { spaces: snapshot.spaces, skipped: 0, error: null }
+			: undefined,
 	});
 
 	const docsQuery = electronTrpc.projectDocs.listDocs.useQuery(undefined, {
-		staleTime: 5 * 60_000,
+		staleTime: 30_000,
 		refetchOnWindowFocus: false,
+		placeholderData: snapshot
+			? { documents: snapshot.documents, skipped: 0, error: null }
+			: undefined,
 	});
 
 	const spaces = spacesQuery.data?.spaces ?? [];
@@ -294,6 +309,27 @@ export function ProjectDocsPage() {
 		},
 	);
 
+	// Start downloading a report while the pointer rests on it, so the click opens it from cache.
+	const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+		undefined,
+	);
+	useEffect(() => () => clearTimeout(hoverTimer.current), []);
+	const prefetchDoc = (doc: {
+		id: string;
+		updatedAt: string;
+		fileSize: number;
+	}) => {
+		clearTimeout(hoverTimer.current);
+		if (doc.fileSize > PREFETCH_MAX_BYTES) return;
+		hoverTimer.current = setTimeout(() => {
+			void utils.projectDocs.readDoc.prefetch(
+				{ documentId: doc.id, updatedAt: doc.updatedAt },
+				{ staleTime: 5 * 60_000 },
+			);
+		}, PREFETCH_DELAY_MS);
+	};
+	const cancelPrefetch = () => clearTimeout(hoverTimer.current);
+
 	const createShareMutation =
 		electronTrpc.projectDocs.createShare.useMutation();
 	const ensureSpaceMutation =
@@ -302,8 +338,7 @@ export function ProjectDocsPage() {
 		electronTrpc.projectDocs.pickHtmlFile.useMutation();
 	const uploadFileMutation = electronTrpc.projectDocs.uploadFile.useMutation();
 	const loginMutation = electronTrpc.projectDocs.login.useMutation();
-	const openExternalMutation =
-		electronTrpc.projectDocs.openExternal.useMutation();
+	const openUrlMutation = electronTrpc.external.openUrl.useMutation();
 
 	const handleRefreshAll = async () => {
 		try {
@@ -346,7 +381,6 @@ export function ProjectDocsPage() {
 	const handleCopyPreviewUrl = async () => {
 		const url =
 			selectedDoc?.previewUrl ??
-			readDocQuery.data?.document?.previewUrl ??
 			(selectedDoc ? `${APP_BASE_URL}/view/${selectedDoc.id}` : "");
 		if (!url) return;
 		await navigator.clipboard.writeText(url);
@@ -438,7 +472,7 @@ export function ProjectDocsPage() {
 
 	const handleLogin = async () => {
 		try {
-			toast.info("正在拉起飞书 OAuth 登录，请在浏览器中完成授权…");
+			toast.info("正在登录飞书，需要授权时会打开浏览器…");
 			await loginMutation.mutateAsync();
 			await Promise.all([
 				utils.projectDocs.listSpaces.invalidate(),
@@ -451,6 +485,8 @@ export function ProjectDocsPage() {
 	};
 
 	const topError = spacesQuery.data?.error || docsQuery.data?.error;
+	const skippedRows =
+		(spacesQuery.data?.skipped ?? 0) + (docsQuery.data?.skipped ?? 0);
 	const isLoadingLists = spacesQuery.isLoading || docsQuery.isLoading;
 	const totalDocCount = spaces.reduce(
 		(sum, s) => sum + (s.documentCount || 0),
@@ -546,6 +582,9 @@ export function ProjectDocsPage() {
 						<button
 							type="button"
 							onClick={() => setSelectedDocId(doc.id)}
+							onMouseEnter={() => prefetchDoc(doc)}
+							onMouseLeave={cancelPrefetch}
+							onFocus={() => prefetchDoc(doc)}
 							title={`${doc.name}\n${doc.projectName} · ${formatBytes(doc.fileSize)} · ${formatShortDate(doc.updatedAt)}`}
 							className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
 						>
@@ -619,11 +658,7 @@ export function ProjectDocsPage() {
 											className="size-7"
 											title="在浏览器打开妙搭原站"
 											aria-label="在浏览器打开妙搭原站"
-											onClick={() =>
-												void openExternalMutation.mutateAsync({
-													url: APP_BASE_URL,
-												})
-											}
+											onClick={() => openUrlMutation.mutate(APP_BASE_URL)}
 										>
 											<LuExternalLink className="size-3.5" />
 										</Button>
@@ -699,6 +734,12 @@ export function ProjectDocsPage() {
 											飞书 OAuth 登录
 										</Button>
 									</div>
+								)}
+								{skippedRows > 0 && (
+									<p className="mx-2.5 my-1 rounded-md bg-muted px-2.5 py-1.5 text-[11px] text-muted-foreground">
+										有 {skippedRows} 条数据缺少
+										ID，已跳过；可能是妙搭接口改了格式
+									</p>
 								)}
 
 								<ScrollArea className="min-h-0 flex-1">
@@ -999,12 +1040,11 @@ export function ProjectDocsPage() {
 											title="在浏览器中打开"
 											aria-label="在浏览器中打开"
 											onClick={() =>
-												void openExternalMutation.mutateAsync({
-													url:
-														selectedDoc.workspaceUrl ??
+												openUrlMutation.mutate(
+													selectedDoc.workspaceUrl ??
 														selectedDoc.previewUrl ??
 														`${APP_BASE_URL}/view/${selectedDoc.id}`,
-												})
+												)
 											}
 										>
 											<LuExternalLink className="size-3.5" />
