@@ -13,6 +13,7 @@ import type {
 import { useTheme } from "@/hooks/useTheme";
 import { cn } from "@/lib/utils";
 import { AgentMark } from "@/screens/(authenticated)/(home)/new-session/agent";
+import { useArchivedWorkspacesStore } from "@/screens/(authenticated)/stores/archivedWorkspacesStore";
 import { usePinnedWorkspacesStore } from "@/screens/(authenticated)/stores/pinnedWorkspacesStore";
 import {
 	PULL_REQUEST_STATUS,
@@ -96,6 +97,12 @@ export function WorkspaceRow({
 		(state) => workspace.id in state.pinnedAt,
 	);
 	const togglePin = usePinnedWorkspacesStore((state) => state.togglePin);
+	const archived = useArchivedWorkspacesStore(
+		(state) => workspace.id in state.archivedAt,
+	);
+	const toggleArchive = useArchivedWorkspacesStore(
+		(state) => state.toggleArchive,
+	);
 
 	const state = rowAttention ?? null;
 	const detailParts = rowDetailParts({
@@ -126,6 +133,8 @@ export function WorkspaceRow({
 				onToggleUnread={toggleUnread}
 				pinned={pinned}
 				onTogglePin={() => togglePin(workspace.id)}
+				archived={archived}
+				onToggleArchive={() => toggleArchive(workspace.id)}
 				onRename={() => void renameWorkspace()}
 				onDelete={deleteWorkspace}
 				onCopyId={copyId}

@@ -4,6 +4,9 @@ import type { ReactNode } from "react";
 export interface WorkspaceRowMenuProps {
 	pinned: boolean;
 	onTogglePin?: () => void;
+	/** A machine's workspace, archived on this phone only. */
+	archived?: boolean;
+	onToggleArchive?: () => void;
 	canRename: boolean;
 	canDelete: boolean;
 	/** A cloud workspace is archived, not deleted. */

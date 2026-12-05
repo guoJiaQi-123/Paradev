@@ -169,6 +169,10 @@ export default function AuthenticatedLayout() {
 					options={{ ...pageScreenOptions, title: "计划与复盘" }}
 				/>
 				<Stack.Screen
+					name="archived/index"
+					options={{ ...pageScreenOptions, title: "已归档" }}
+				/>
+				<Stack.Screen
 					name="settings/index"
 					options={settingsScreenOptions(t({ message: "Settings" }))}
 				/>

@@ -12,6 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	ActivityIndicator,
 	Alert,
+	Pressable,
 	RefreshControl,
 	ScrollView,
 	useWindowDimensions,
@@ -25,6 +26,7 @@ import { useCloudWorkspaces } from "@/hooks/useCloudWorkspaces";
 import { useHostsProjects } from "@/hooks/useHostProjects";
 import {
 	type HostWorkspaceItem,
+	type HostWorkspacesState,
 	useHostsWorkspaces,
 } from "@/hooks/useHostWorkspaces";
 import { useOrgHosts } from "@/hooks/useOrgHosts";
@@ -46,6 +48,7 @@ import {
 import { workspaceSortTime } from "@/screens/(authenticated)/(home)/utils/workspaceSortTime";
 import { HeaderNotice } from "@/screens/(authenticated)/components/HeaderNotice";
 import { useOrganizations } from "@/screens/(authenticated)/hooks/useOrganizations";
+import { useArchivedWorkspacesStore } from "@/screens/(authenticated)/stores/archivedWorkspacesStore";
 import { useLastWorkspaceStore } from "@/screens/(authenticated)/stores/lastWorkspaceStore";
 import { usePinnedWorkspacesStore } from "@/screens/(authenticated)/stores/pinnedWorkspacesStore";
 import {
@@ -104,6 +107,16 @@ function homeListEntryKey(entry: HomeListEntry): string {
 
 const NOTICE_MS = 1500;
 
+/** Archived rows leave home; they wait under 已归档. */
+const withoutArchived = (
+	state: HostWorkspacesState | undefined,
+	archivedAt: Readonly<Record<string, number>>,
+): HostWorkspacesState | undefined =>
+	state && {
+		...state,
+		workspaces: state.workspaces.filter((w) => !(w.id in archivedAt)),
+	};
+
 export function HomeScreen() {
 	const { t } = useLingui();
 	const router = useRouter();
@@ -161,6 +174,7 @@ export function HomeScreen() {
 	const cloudInMulti = multiScope && cloudSelected;
 	const [needsMeActive, setNeedsMeActive] = useState(false);
 	const pinnedAt = usePinnedWorkspacesStore((state) => state.pinnedAt);
+	const archivedAt = useArchivedWorkspacesStore((state) => state.archivedAt);
 	const lastWorkspaceId = useLastWorkspaceStore((state) => state.workspaceId);
 	const {
 		workspaces,
@@ -312,7 +326,10 @@ export function HomeScreen() {
 					lastSeenAt: host.lastSeenAt,
 					isOnline: host.isOnline,
 					status: statusOf(host),
-					state: workspacesByHost.get(host.machineId),
+					state: withoutArchived(
+						workspacesByHost.get(host.machineId),
+						archivedAt,
+					),
 					projects: projectsByHost.get(host.machineId) ?? [],
 					tagSettings: tagSettingsByHost.get(host.machineId) ?? [],
 				})),
@@ -335,6 +352,7 @@ export function HomeScreen() {
 			scopeHosts,
 			statusOf,
 			workspacesByHost,
+			archivedAt,
 			projectsByHost,
 			tagSettingsByHost,
 			cloudListRows,
@@ -351,6 +369,10 @@ export function HomeScreen() {
 			rowAttention,
 			labels,
 		],
+	);
+	const archivedCount = useMemo(
+		() => workspaces.filter((w) => w.id in archivedAt).length,
+		[workspaces, archivedAt],
 	);
 	const {
 		items: listItems,
@@ -691,6 +713,18 @@ export function HomeScreen() {
 						) : (
 							scopeBar
 						)
+					}
+					ListFooterComponent={
+						!cloudScope && archivedCount > 0 ? (
+							<Pressable
+								className="items-center py-5"
+								onPress={() => router.push("/(authenticated)/archived")}
+							>
+								<Text className="text-muted-foreground text-[14px]">
+									已归档 · {archivedCount}
+								</Text>
+							</Pressable>
+						) : null
 					}
 					viewabilityConfig={VIEWABILITY_CONFIG}
 					onViewableItemsChanged={onViewableItemsChanged}

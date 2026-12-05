@@ -9,6 +9,8 @@ import type { WorkspaceRowMenuProps } from "./WorkspaceRowMenu.types";
 export function WorkspaceRowMenu({
 	pinned,
 	onTogglePin,
+	archived,
+	onToggleArchive,
 	canRename,
 	canDelete,
 	isCloud,
@@ -58,6 +60,14 @@ export function WorkspaceRowMenu({
 						onPress={onTogglePin}
 					>
 						{pinned ? t({ message: "Unpin" }) : t({ message: "Pin" })}
+					</Link.MenuAction>
+				) : null}
+				{onToggleArchive ? (
+					<Link.MenuAction
+						icon={archived ? "tray.and.arrow.up" : "archivebox"}
+						onPress={onToggleArchive}
+					>
+						{archived ? "取消归档" : "归档"}
 					</Link.MenuAction>
 				) : null}
 				{canRename ? (

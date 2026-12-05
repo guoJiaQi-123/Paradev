@@ -2,7 +2,12 @@ import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { formatDistanceToNow } from "date-fns";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { PencilIcon, PinIcon, ShareIcon } from "lucide-react-native";
+import {
+	ArchiveIcon,
+	PencilIcon,
+	PinIcon,
+	ShareIcon,
+} from "lucide-react-native";
 import { type ReactNode, type RefObject, useRef } from "react";
 import type { ViewInstance } from "react-native";
 import { Pressable, ScrollView, View } from "react-native";
@@ -14,6 +19,7 @@ import { HeaderToolbar } from "@/lib/navigation";
 import { isSandboxHost } from "@/lib/sandbox-access";
 import { ProjectAvatar } from "@/screens/(authenticated)/(home)/filter/components/ProjectAvatar";
 import { anchorOf } from "@/screens/(authenticated)/components/ToolbarAnchor";
+import { useArchivedWorkspacesStore } from "@/screens/(authenticated)/stores/archivedWorkspacesStore";
 import { usePinnedWorkspacesStore } from "@/screens/(authenticated)/stores/pinnedWorkspacesStore";
 import { useWorkspaceChangeset } from "../hooks/useWorkspaceChangeset";
 import { useWorkspaceHeaderActions } from "../hooks/useWorkspaceHeaderActions";
@@ -95,6 +101,12 @@ export function WorkspaceActionsSheet() {
 		id ? id in state.pinnedAt : false,
 	);
 	const togglePin = usePinnedWorkspacesStore((state) => state.togglePin);
+	const archived = useArchivedWorkspacesStore((state) =>
+		id ? id in state.archivedAt : false,
+	);
+	const toggleArchive = useArchivedWorkspacesStore(
+		(state) => state.toggleArchive,
+	);
 	const shareRef = useRef<ViewInstance>(null);
 
 	const isCloud = host !== null && isSandboxHost(host.machineId);
@@ -147,6 +159,19 @@ export function WorkspaceActionsSheet() {
 						}
 						onPress={() => id && togglePin(id)}
 					/>
+					{host && !isCloud ? (
+						<CircleAction
+							label={archived ? "取消归档" : "归档"}
+							active={archived}
+							icon={
+								<ArchiveIcon
+									size={19}
+									color={archived ? theme.background : theme.foreground}
+								/>
+							}
+							onPress={() => id && toggleArchive(id)}
+						/>
+					) : null}
 					<CircleAction
 						ref={shareRef}
 						label={t({ message: "Share" })}
