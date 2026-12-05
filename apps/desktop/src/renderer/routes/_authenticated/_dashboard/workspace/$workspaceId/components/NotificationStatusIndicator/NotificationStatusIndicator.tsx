@@ -18,11 +18,9 @@ export function NotificationStatusIndicator({
 	const status = useSourcesNotificationStatus(workspace.id, sources);
 	if (!status) return null;
 	if (status === "working") {
+		// Same color as the working glyph by the workspace in the sidebar.
 		return (
-			<WaveSpinner
-				size="compact"
-				className={cn("text-foreground/80", className)}
-			/>
+			<WaveSpinner size="compact" className={cn("text-highlight", className)} />
 		);
 	}
 	return <StatusIndicator status={status} className={className} />;
