@@ -34,7 +34,7 @@ diff --git a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptFunction.swif
 diff --git a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift b/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift
 --- a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift
 +++ b/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift
-@@ -934,19 +934,19 @@
+@@ -934,18 +934,18 @@
  ) rethrows {
    try withUnsafeTemporaryAllocation(of: facebook.jsi.Value.self, capacity: 1) { buffer in
      // The isolated closure below runs synchronously on this thread.
@@ -58,4 +58,3 @@ diff --git a/apple/Sources/ExpoModulesJSI/Runtime/Values/JavaScriptObject.swift 
 +    body(slot.value.pointee)
    }
  }
-
