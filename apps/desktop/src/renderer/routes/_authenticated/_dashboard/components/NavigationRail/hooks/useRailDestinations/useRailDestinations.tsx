@@ -15,6 +15,10 @@ import {
 	TbStack2,
 } from "react-icons/tb";
 import { VscExtensions } from "react-icons/vsc";
+import {
+	isLive,
+	useRoomsStore,
+} from "renderer/components/DiscussionRoom/roomEngine";
 import { env } from "renderer/env.renderer";
 import type { useDashboardNavigation } from "renderer/routes/_authenticated/_dashboard/hooks/useDashboardNavigation";
 import { useFailedAutomations } from "renderer/routes/_authenticated/_dashboard/hooks/useFailedAutomations";
@@ -30,6 +34,8 @@ export interface RailDestination {
 	id: RailDestinationId;
 	label: string;
 	alertLabel?: string;
+	/** Something is under way there; shown as a working glyph. */
+	busyLabel?: string;
 	icon: ComponentType<{ className?: string; strokeWidth?: number }>;
 	isIconFilled?: boolean;
 	isActive: boolean;
@@ -52,6 +58,9 @@ export function useRailDestinations(
 		(useFeatureFlagEnabled(FEATURE_FLAGS.PLUGINS) ?? false) ||
 		env.NODE_ENV === "development";
 	const { myFailedCount } = useFailedAutomations();
+	const discussing = useRoomsStore(
+		(s) => Object.values(s.rooms).filter(isLive).length,
+	);
 
 	const destinations: (Omit<RailDestination, "isPinned"> & {
 		isAvailable?: boolean;
@@ -80,6 +89,8 @@ export function useRailDestinations(
 		{
 			id: "discussion",
 			label: "讨论室",
+			busyLabel:
+				discussing > 0 ? `讨论室（${discussing} 个讨论进行中）` : undefined,
 			icon: TbMessages,
 			isActive: navigation.isDiscussionOpen,
 			onClick: navigation.openDiscussion,

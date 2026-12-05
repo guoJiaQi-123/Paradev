@@ -20,7 +20,6 @@ import {
 	topicTitle,
 	transcriptMarkdown,
 } from "@superset/host-service/discussion-rooms";
-import { buildHostRoutingKey } from "@superset/shared/host-routing";
 import {
 	AlertDialog,
 	AlertDialogAction,
@@ -70,7 +69,6 @@ import { cn } from "@superset/ui/utils";
 import {
 	type KeyboardEvent,
 	type ReactNode,
-	useCallback,
 	useEffect,
 	useLayoutEffect,
 	useMemo,
@@ -104,31 +102,29 @@ import { CommentBody } from "renderer/components/CommentBody";
 import { useHostProjects } from "renderer/hooks/host-projects/useHostProjects";
 import { useAgentChoices } from "renderer/hooks/useAgentChoices";
 import { useAgentModelCatalog } from "renderer/hooks/useAgentModelCatalog";
-import { useRelayUrl } from "renderer/hooks/useRelayUrl";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
-import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
+import { useHostUrlResolver } from "./DiscussionRoomsSync";
 import { IssueList, StanceChips } from "./IssueList";
 import {
 	addMember,
 	createRoom,
 	deleteRoom,
+	isLive,
 	type ListedRoom,
-	migrateLocalRooms,
 	type NewMember,
 	postMessage,
 	removeMember,
 	renameMember,
 	retrySpeaker,
+	SELECTED_KEY,
 	speakNow,
 	startRounds,
 	stopRoom,
 	summarize,
 	updateRoom,
 	useRoomsStore,
-	useRoomsSync,
 } from "./roomEngine";
 
-const SELECTED_KEY = "paradev.discussionRoom.selected";
 const WORKSPACE_KEY = "paradev.discussionRoom.workspace";
 /** The new-room form as last left, so closing it by accident loses nothing. */
 const DRAFT_KEY = "paradev.discussionRoom.draft";
@@ -211,30 +207,10 @@ function relativeTime(ms: number): string {
 const lastActivity = (room: Room & { lastActivityAt?: number }) =>
 	room.lastActivityAt ?? room.messages.at(-1)?.createdAt ?? room.createdAt;
 
-const isLive = (room: Room) =>
-	room.status === "running" || room.status === "summarizing";
-
 const agentText = (m: Pick<RoomMember, "agentLabel" | "modelLabel">) =>
 	m.modelLabel ? `${m.agentLabel} · ${m.modelLabel}` : m.agentLabel;
 
 // ------------------------------------------------------------------ hosts & agents
-
-/** How to reach a host, the same way an open workspace does. */
-function useHostUrlResolver() {
-	const { cache } = useHostWorkspaces();
-	const { machineId, activeHostUrl } = useLocalHostService();
-	const relayUrl = useRelayUrl();
-	return useCallback(
-		(target: Pick<Room, "hostId" | "organizationId">): string | null =>
-			cache.resolveHostUrl(target.hostId) ??
-			(target.hostId === machineId
-				? (activeHostUrl ?? null)
-				: relayUrl
-					? `${relayUrl}/hosts/${buildHostRoutingKey(target.organizationId, target.hostId)}`
-					: null),
-		[cache, machineId, activeHostUrl, relayUrl],
-	);
-}
 
 interface ParticipantAgent {
 	id: string;
@@ -1838,25 +1814,10 @@ export function DiscussionRoomPage() {
 	const loaded = useRoomsStore((s) => s.loaded);
 	const loadError = useRoomsStore((s) => s.loadError);
 	const rooms = useRoomsStore((s) => s.rooms);
-	const resolveHost = useHostUrlResolver();
-	const { workspaces } = useHostWorkspaces();
-	// Rooms live on the hosts of their workspaces.
-	const hostUrls = useMemo(
-		() => [
-			...new Set(
-				workspaces.flatMap((w) => {
-					const url = resolveHost(w);
-					return url ? [url] : [];
-				}),
-			),
-		],
-		[workspaces, resolveHost],
-	);
-	const hostKey = hostUrls.join("\n");
-	// biome-ignore lint/correctness/useExhaustiveDependencies: hostKey stands for the hosts
 	useEffect(() => {
-		if (hostKey) void migrateLocalRooms(resolveHost);
-	}, [hostKey]);
+		useRoomsStore.setState({ pageOpen: true });
+		return () => useRoomsStore.setState({ pageOpen: false });
+	}, []);
 
 	const list = useMemo(
 		() =>
@@ -1869,7 +1830,10 @@ export function DiscussionRoomPage() {
 	const [creating, setCreating] = useState(false);
 	const selected =
 		(selectedId && rooms[selectedId]) || (loaded ? list[0] : undefined);
-	useRoomsSync(hostUrls, selected?.id ?? selectedId);
+	const shownId = selected?.id ?? selectedId;
+	useEffect(() => {
+		useRoomsStore.setState({ selectedId: shownId });
+	}, [shownId]);
 	useEffect(() => {
 		if (selected) localStorage.setItem(SELECTED_KEY, selected.id);
 	}, [selected]);

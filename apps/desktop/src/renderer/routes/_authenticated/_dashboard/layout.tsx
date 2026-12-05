@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo } from "react";
 import { CommandPaletteHost } from "renderer/commandPalette";
+import { DiscussionRoomsSync } from "renderer/components/DiscussionRoom/DiscussionRoomsSync";
 import { useWorkspaceNamingFailedToast } from "renderer/hooks/host-service/useWorkspaceNamingFailedToast";
 import { useMatchRoute } from "renderer/hooks/useMatchRoute";
 import { useParadevShell } from "renderer/hooks/useParadevShell";
@@ -210,6 +211,7 @@ function DashboardLayout() {
 		>
 			<PortForwardsProvider>
 				<RemotePortForwarder />
+				<DiscussionRoomsSync />
 				{isParadevShell ? (
 					<>
 						<CommandPaletteHost />

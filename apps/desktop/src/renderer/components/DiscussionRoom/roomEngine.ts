@@ -8,10 +8,12 @@ import {
 	activeMembers,
 	checkNickname,
 	MAX_MEMBERS,
+	type PauseReason,
 	type Room,
 	type RoomMember,
 	type RoomMode,
 	type TurnOrder,
+	topicTitle,
 } from "@superset/host-service/discussion-rooms";
 import { useEffect, useRef } from "react";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
@@ -25,6 +27,40 @@ import { create } from "zustand";
  */
 
 export type NewMember = NewRoom["members"][number];
+
+export const SELECTED_KEY = "paradev.discussionRoom.selected";
+
+export const isLive = (room: Pick<Room, "status">) =>
+	room.status === "running" || room.status === "summarizing";
+
+/** What a notification says when a discussion stops by itself. */
+const STOP_NOTICE: Partial<Record<PauseReason, string>> = {
+	rounds: "设定的轮数讨论完了：可以继续，或者请一位来总结",
+	converged: "议题都已一致：可以请一位来总结",
+	summary: "总结写好了",
+	research: "大家调研完了，有人在问你",
+	error: "讨论出错，已暂停",
+	waiting: "等你安排下一位发言",
+};
+
+function notifyStopped(room: Room) {
+	const body = room.pauseReason ? STOP_NOTICE[room.pauseReason] : undefined;
+	if (!body) return;
+	// Opening the page from the notification lands on this room.
+	if (!useRoomsStore.getState().pageOpen) {
+		localStorage.setItem(SELECTED_KEY, room.id);
+		useRoomsStore.setState({ selectedId: room.id });
+	}
+	void electronTrpcClient.notifications.showNative
+		.mutate({
+			title: "讨论室",
+			subtitle: topicTitle(room.topic),
+			body,
+			silent: false,
+			clickPath: "/discussion",
+		})
+		.catch(() => undefined);
+}
 /** A room as the page holds it; only the selected one has its messages. */
 export type ListedRoom = Room &
 	Partial<Pick<RoomListEntry, "lastActivityAt" | "preview" | "asking">>;
@@ -38,6 +74,10 @@ interface RoomsState {
 	live: Record<string, Live>;
 	/** Room id -> the host it runs on. */
 	hostOf: Record<string, string>;
+	/** The room shown on the page; it alone is fetched in full. */
+	selectedId: string | null;
+	/** The discussion page is on screen. */
+	pageOpen: boolean;
 }
 
 export const useRoomsStore = create<RoomsState>(() => ({
@@ -46,6 +86,8 @@ export const useRoomsStore = create<RoomsState>(() => ({
 	rooms: {},
 	live: {},
 	hostOf: {},
+	selectedId: localStorage.getItem(SELECTED_KEY),
+	pageOpen: false,
 }));
 
 const messageOf = (error: unknown) =>
@@ -68,6 +110,7 @@ const hostErrors = new Map<string, string | null>();
 
 function apply(url: string, result: WatchResult, wanted: string | null) {
 	hostErrors.set(url, null);
+	const stopped: Room[] = [];
 	useRoomsStore.setState((s) => {
 		const rooms = { ...s.rooms };
 		const hostOf = { ...s.hostOf };
@@ -84,11 +127,15 @@ function apply(url: string, result: WatchResult, wanted: string | null) {
 			rooms[entry.id] = full
 				? { ...full, lastActivityAt, preview, asking }
 				: { ...entry, messages: [], issues: [] };
+			const before = s.rooms[entry.id];
+			if (before && isLive(before) && !isLive(entry))
+				stopped.push(rooms[entry.id] as Room);
 			hostOf[entry.id] = url;
 			live[entry.id] = result.live[entry.id] ?? { queue: [], speaking: [] };
 		}
 		return { rooms, hostOf, live, loaded: true, loadError: null };
 	});
+	for (const room of stopped) notifyStopped(room);
 }
 
 function failed(url: string, error: unknown) {

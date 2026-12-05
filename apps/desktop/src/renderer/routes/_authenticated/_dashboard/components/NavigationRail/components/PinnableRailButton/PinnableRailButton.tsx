@@ -1,4 +1,5 @@
 import { Trans } from "@lingui/react/macro";
+import { WaveSpinner } from "@superset/ui/atoms/WaveSpinner";
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -23,7 +24,11 @@ export function PinnableRailButton({ destination }: PinnableRailButtonProps) {
 			<ContextMenuTrigger asChild>
 				<div>
 					<RailButton
-						label={destination.alertLabel ?? destination.label}
+						label={
+							destination.alertLabel ??
+							destination.busyLabel ??
+							destination.label
+						}
 						icon={destination.icon}
 						isIconFilled={destination.isIconFilled}
 						isActive={destination.isActive}
@@ -31,6 +36,11 @@ export function PinnableRailButton({ destination }: PinnableRailButtonProps) {
 						badge={
 							destination.alertLabel ? (
 								<RailAlertDot className="absolute top-2 right-2" />
+							) : destination.busyLabel ? (
+								<WaveSpinner
+									size="compact"
+									className="absolute top-1.5 right-1.5 text-highlight"
+								/>
 							) : undefined
 						}
 					/>
