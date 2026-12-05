@@ -130,6 +130,8 @@ import {
 
 const SELECTED_KEY = "paradev.discussionRoom.selected";
 const WORKSPACE_KEY = "paradev.discussionRoom.workspace";
+/** The new-room form as last left, so closing it by accident loses nothing. */
+const DRAFT_KEY = "paradev.discussionRoom.draft";
 const COLORS = [
 	"bg-sky-500",
 	"bg-violet-500",
@@ -500,6 +502,57 @@ interface MemberDraft {
 	modelId: string | null;
 }
 
+interface RoomDraft {
+	topic: string;
+	workspaceId: string;
+	mode: RoomMode;
+	turnOrder: TurnOrder;
+	rounds: number;
+	researchFirst: boolean;
+	members: MemberDraft[];
+}
+
+function readDraft(): RoomDraft | null {
+	try {
+		const raw = localStorage.getItem(DRAFT_KEY);
+		return raw ? (JSON.parse(raw) as RoomDraft) : null;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * Who sits in a new room: the latest discussion's line-up when this host
+ * has those agents, else one participant per available agent.
+ */
+function defaultMembers(
+	agents: ParticipantAgent[],
+	latest: Room | undefined,
+): MemberDraft[] {
+	const known = new Set(agents.map((a) => a.id));
+	const again = latest
+		? activeMembers(latest).filter((m) => known.has(m.agentId))
+		: [];
+	if (again.length >= MIN_MEMBERS)
+		return again.map((m) => ({
+			key: crypto.randomUUID(),
+			nickname: m.nickname,
+			agentId: m.agentId,
+			modelId: m.modelId,
+		}));
+	const taken: string[] = [];
+	const picks =
+		agents.length >= MIN_MEMBERS ? agents.slice(0, 3) : [agents[0], agents[0]];
+	return picks.flatMap((agent) => {
+		if (!agent) return [];
+		const nickname = pickNickname(taken);
+		taken.push(nickname);
+		return [
+			{ key: crypto.randomUUID(), nickname, agentId: agent.id, modelId: null },
+		];
+	});
+}
+
 function NewRoomDialog({
 	open,
 	onOpenChange,
@@ -539,41 +592,66 @@ function NewRoomDialog({
 	const [researchFirst, setResearchFirst] = useState(true);
 	const [members, setMembers] = useState<MemberDraft[]>([]);
 
-	useEffect(() => {
-		if (open) {
-			setTopic("");
-			setMembers([]);
-		}
-	}, [open]);
-	// A fresh form each time it opens, with one participant per available agent.
+	const rooms = useRoomsStore((st) => st.rooms);
+	const latest = useMemo(
+		() =>
+			Object.values(rooms).reduce<Room | undefined>(
+				(a, b) => (!a || b.createdAt > a.createdAt ? b : a),
+				undefined,
+			),
+		[rooms],
+	);
+	// Opening picks up the form where it was left.
 	useEffect(() => {
 		if (!open) return;
-		setMembers((current) => {
-			if (
-				current.length > 0 &&
-				current.every((m) => agents.some((a) => a.id === m.agentId))
-			)
-				return current;
-			const taken: string[] = [];
-			const picks =
-				agents.length >= MIN_MEMBERS
-					? agents.slice(0, 3)
-					: [agents[0], agents[0]];
-			return picks.flatMap((agent) => {
-				if (!agent) return [];
-				const nickname = pickNickname(taken);
-				taken.push(nickname);
-				return [
-					{
-						key: crypto.randomUUID(),
-						nickname,
-						agentId: agent.id,
-						modelId: null,
-					},
-				];
-			});
-		});
-	}, [open, agents]);
+		const draft = readDraft();
+		setTopic(draft?.topic ?? "");
+		setMembers(draft?.members ?? []);
+		if (draft) {
+			if (draft.workspaceId) setWorkspaceId(draft.workspaceId);
+			setMode(draft.mode);
+			setTurnOrder(draft.turnOrder);
+			setRounds(draft.rounds);
+			setResearchFirst(draft.researchFirst);
+		}
+	}, [open]);
+	// Participants default once the host's agents are known.
+	useEffect(() => {
+		if (!open || agents.length === 0) return;
+		setMembers((current) =>
+			current.length > 0 &&
+			current.every((m) => agents.some((a) => a.id === m.agentId))
+				? current
+				: defaultMembers(agents, latest),
+		);
+	}, [open, agents, latest]);
+	useEffect(() => {
+		if (!open) return;
+		const draft: RoomDraft = {
+			topic,
+			workspaceId,
+			mode,
+			turnOrder,
+			rounds,
+			researchFirst,
+			members,
+		};
+		localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+	}, [
+		open,
+		topic,
+		workspaceId,
+		mode,
+		turnOrder,
+		rounds,
+		researchFirst,
+		members,
+	]);
+	const clearDraft = () => {
+		localStorage.removeItem(DRAFT_KEY);
+		setTopic("");
+		setMembers(agents.length > 0 ? defaultMembers(agents, latest) : []);
+	};
 
 	const nicknameErrors = members.map((m, i) => {
 		try {
@@ -591,7 +669,7 @@ function NewRoomDialog({
 		: !hostUrl
 			? "连不上这个工作区所在的主机。"
 			: isFetched && agents.length === 0
-				? "这台主机上没有能参加讨论的 agent（需要 Claude、Codex 或 Paradev Agent）。"
+				? "这台主机上没有能参加讨论的 agent（需要 Claude、Codex、Pi 或 Paradev Agent）。"
 				: null;
 	const canSubmit =
 		!blocker &&
@@ -621,6 +699,7 @@ function NewRoomDialog({
 				start,
 			);
 			localStorage.setItem(WORKSPACE_KEY, chosen.workspace.id);
+			localStorage.removeItem(DRAFT_KEY);
 			onCreated(id);
 			onOpenChange(false);
 		});
@@ -659,7 +738,7 @@ function NewRoomDialog({
 							onChange={(e) => setTopic(e.target.value)}
 						/>
 						<p className="text-muted-foreground text-xs">
-							可以写成完整的背景说明；第一行会作为讨论标题显示在列表里。
+							可以写成完整的背景说明；第一行会作为讨论标题显示在列表里。关掉弹窗不会丢，下次打开还在。
 						</p>
 					</div>
 					<div className="grid gap-4 sm:grid-cols-2">
@@ -840,14 +919,24 @@ function NewRoomDialog({
 							</div>
 						))}
 						<p className="text-muted-foreground text-xs">
-							同一个模型可以出现多次，用不同昵称。发给模型的内容里只出现昵称，不出现模型名。
+							默认沿用最近一次讨论的参与者。同一个模型可以出现多次，用不同昵称。发给模型的内容里只出现昵称，不出现模型名。
 						</p>
 					</div>
 					{blocker && <p className="text-destructive text-sm">{blocker}</p>}
 				</div>
 				<DialogFooter className="items-center">
-					<span className="mr-auto hidden text-muted-foreground text-xs sm:inline">
+					<span className="mr-auto hidden items-center gap-3 text-muted-foreground text-xs sm:flex">
 						⌘/Ctrl + Enter {mode === "random" ? "创建并开始" : "创建"}
+						{topic.trim() && (
+							<button
+								type="button"
+								className="underline-offset-2 hover:text-foreground hover:underline"
+								onClick={clearDraft}
+								title="话题清空，参与者回到默认"
+							>
+								清空
+							</button>
+						)}
 					</span>
 					<Button variant="ghost" onClick={() => onOpenChange(false)}>
 						取消
