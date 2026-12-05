@@ -78,6 +78,7 @@ import {
 import {
 	LuArrowDown,
 	LuChevronDown,
+	LuColumns3,
 	LuCopy,
 	LuEllipsis,
 	LuFileText,
@@ -105,6 +106,7 @@ import { useAgentModelCatalog } from "renderer/hooks/useAgentModelCatalog";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useHostUrlResolver } from "./DiscussionRoomsSync";
 import { IssueList, StanceChips } from "./IssueList";
+import { useOpenRoomChats } from "./openRoomChats";
 import {
 	addMember,
 	createRoom,
@@ -1048,11 +1050,14 @@ function MessageView({
 	member,
 	canRetry,
 	onRetry,
+	onOpenChat,
 }: {
 	message: RoomMessage;
 	member?: RoomMember;
 	canRetry: boolean;
 	onRetry: () => void;
+	/** Jumps to this participant's own chat in the workspace. */
+	onOpenChat?: () => void;
 }) {
 	const streaming = message.status === "streaming";
 	if (message.role === "round")
@@ -1118,7 +1123,19 @@ function MessageView({
 	const who = member ?? { nickname: message.label ?? "?", color: 0 };
 	return (
 		<div className="group flex gap-3">
-			<Avatar member={who} size={30} speaking={streaming} />
+			{onOpenChat && member?.sessionId ? (
+				<button
+					type="button"
+					className="h-fit shrink-0 rounded-full transition-opacity hover:opacity-80"
+					title={`打开「${who.nickname}」在工作区里的会话`}
+					aria-label={`打开「${who.nickname}」的会话`}
+					onClick={onOpenChat}
+				>
+					<Avatar member={who} size={30} speaking={streaming} />
+				</button>
+			) : (
+				<Avatar member={who} size={30} speaking={streaming} />
+			)}
 			<div className="min-w-0 flex-1">
 				<div className="mb-0.5 flex items-center gap-2 text-sm">
 					<span className="font-medium">{message.label ?? who.nickname}</span>
@@ -1197,6 +1214,7 @@ function MessageView({
 // ------------------------------------------------------------------ one room
 
 function RoomDetail({ room }: { room: Room }) {
+	const openChats = useOpenRoomChats();
 	const live = useRoomsStore((s) => s.live[room.id]);
 	const queue = live?.queue ?? [];
 	const speaking = live?.speaking ?? [];
@@ -1389,6 +1407,9 @@ function RoomDetail({ room }: { room: Room }) {
 							>
 								<LuCopy className="size-4" /> 复制讨论记录
 							</DropdownMenuItem>
+							<DropdownMenuItem onSelect={() => act(() => openChats(room))}>
+								<LuColumns3 className="size-4" /> 在工作区里并排打开所有人的会话
+							</DropdownMenuItem>
 							<DropdownMenuSeparator />
 							<DropdownMenuItem
 								variant="destructive"
@@ -1454,6 +1475,12 @@ function RoomDetail({ room }: { room: Room }) {
 									<DropdownMenuItem onSelect={() => setRenaming(m)}>
 										<LuPencil className="size-4" /> 改昵称
 									</DropdownMenuItem>
+									<DropdownMenuItem
+										disabled={!m.sessionId}
+										onSelect={() => act(() => openChats(room, m.id))}
+									>
+										<LuColumns3 className="size-4" /> 打开 Ta 在工作区里的会话
+									</DropdownMenuItem>
 									<DropdownMenuSeparator />
 									<DropdownMenuItem
 										variant="destructive"
@@ -1516,6 +1543,11 @@ function RoomDetail({ room }: { room: Room }) {
 								onRetry={() =>
 									m.memberId &&
 									act(() => retrySpeaker(room.id, m.memberId as string))
+								}
+								onOpenChat={
+									m.memberId
+										? () => act(() => openChats(room, m.memberId))
+										: undefined
 								}
 							/>
 						))}
