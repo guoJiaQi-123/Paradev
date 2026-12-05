@@ -102,6 +102,8 @@ export interface RoomEngineOptions {
 	/** The worktree a workspace's sessions run in. */
 	resolveCwd: (workspaceId: string) => string;
 	dir: string;
+	/** A running room paused or finished, for whoever wants to hear about it. */
+	onStopped?: (room: Room) => void;
 }
 
 export type RoomEngine = ReturnType<typeof createRoomEngine>;
@@ -331,8 +333,18 @@ export function createRoomEngine(options: RoomEngineOptions) {
 		changed();
 	}
 
-	const setFields = (id: string, fields: Partial<Room>) =>
-		patchRoom(id, (room) => ({ ...room, ...fields }));
+	const setFields = (id: string, fields: Partial<Room>) => {
+		const before = rooms.get(id)?.status;
+		const result = patchRoom(id, (room) => ({ ...room, ...fields }));
+		const room = rooms.get(id);
+		if (
+			room?.status === "paused" &&
+			(before === "running" || before === "summarizing")
+		) {
+			options.onStopped?.(room);
+		}
+		return result;
+	};
 
 	function addMessage(
 		id: string,

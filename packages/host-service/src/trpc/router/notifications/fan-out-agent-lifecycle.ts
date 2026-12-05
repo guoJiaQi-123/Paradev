@@ -2,6 +2,7 @@ import type { AgentIdentity } from "@superset/shared/agent-identity";
 import { eq } from "drizzle-orm";
 import { workspaces } from "../../../db/schema";
 import type { AgentLifecycleEventType } from "../../../events";
+import { notifyAgentLifecycle } from "../../../feishu-notify/feishu-notify";
 import type { HostServiceContext } from "../../../types";
 import { touchLocalWorkspaceActivity } from "../../../workspaces/local-workspace-store";
 import { continueWorkspaceNaming } from "../workspace-creation/utils/workspace-naming-job";
@@ -49,6 +50,13 @@ export function fanOutAgentLifecycle(
 ): void {
 	const { workspaceId, eventType, preview, occurredAt } = event;
 	ctx.eventBus.broadcastAgentLifecycle(event);
+
+	// Waiting, failed, or finished a long turn → a Feishu message, when set up.
+	try {
+		notifyAgentLifecycle(ctx, event);
+	} catch (err) {
+		console.warn("[agent-lifecycle] feishu notify failed:", err);
+	}
 
 	// Every lifecycle event is activity for the sidebar's "Last active"
 	// ranking. Best-effort: a failed write must not fail the caller, which

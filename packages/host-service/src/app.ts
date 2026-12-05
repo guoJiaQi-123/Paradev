@@ -31,6 +31,7 @@ import { createResolveCwd } from "./chat-v3/resolveCwd";
 import { createDb, type HostDb } from "./db";
 import { createRoomEngine } from "./discussion-rooms";
 import { EventBus, GitWatcher, registerEventBusRoute } from "./events";
+import { notifyRoomStopped } from "./feishu-notify/feishu-notify";
 import { agentIsBusy, PageWatchManager } from "./page-watch/index.ts";
 import { registerForwardMuxRoute } from "./ports/forward-mux-route";
 import { portManager } from "./ports/port-manager";
@@ -337,6 +338,7 @@ export function createApp(options: CreateAppOptions): CreateAppResult {
 		// Not "discussion-rooms": the desktop kept its rooms there, in the same
 		// home a desktop-spawned host uses.
 		dir: join(resolveAppHomeDir(), "host-discussion-rooms"),
+		onStopped: notifyRoomStopped,
 	});
 
 	const chatSync = createChatSync({
