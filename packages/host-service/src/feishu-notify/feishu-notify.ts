@@ -168,6 +168,8 @@ export function notifyAgentLifecycle(
 		occurredAt: number;
 	},
 ): void {
+	// Attach/detach say who is looking, not what the agent is doing.
+	if (event.eventType === "Attached" || event.eventType === "Detached") return;
 	const prev = lastState.get(event.terminalId);
 	if (prev?.type === event.eventType) return;
 	lastState.set(event.terminalId, {

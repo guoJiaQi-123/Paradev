@@ -1,5 +1,6 @@
 import type { AgentIdentity } from "@superset/shared/agent-identity";
 import { eq } from "drizzle-orm";
+import { trackAgentStatus } from "../../../agent-status/agent-status";
 import { workspaces } from "../../../db/schema";
 import type { AgentLifecycleEventType } from "../../../events";
 import { notifyAgentLifecycle } from "../../../feishu-notify/feishu-notify";
@@ -51,11 +52,13 @@ export function fanOutAgentLifecycle(
 	const { workspaceId, eventType, preview, occurredAt } = event;
 	ctx.eventBus.broadcastAgentLifecycle(event);
 
-	// Waiting, failed, or finished a long turn → a Feishu message, when set up.
+	// Waiting, failed, or finished a long turn → a Feishu message, when set up;
+	// and the phone widget's running/waiting counts.
 	try {
 		notifyAgentLifecycle(ctx, event);
+		trackAgentStatus(ctx, event);
 	} catch (err) {
-		console.warn("[agent-lifecycle] feishu notify failed:", err);
+		console.warn("[agent-lifecycle] feishu notify / status failed:", err);
 	}
 
 	// Every lifecycle event is activity for the sidebar's "Last active"
