@@ -252,6 +252,42 @@ export function SettingsScreen() {
 					<ListRow
 						icon={
 							<Ionicons
+								name="chatbubbles-outline"
+								size={20}
+								color={theme.mutedForeground}
+							/>
+						}
+						label="讨论室"
+						trailing={
+							<Ionicons
+								name="chevron-forward"
+								size={18}
+								color={theme.mutedForeground}
+							/>
+						}
+						onPress={() => router.push("/(authenticated)/discussions")}
+					/>
+					<ListRow
+						icon={
+							<Ionicons
+								name="checkmark-done-outline"
+								size={20}
+								color={theme.mutedForeground}
+							/>
+						}
+						label="计划与复盘"
+						trailing={
+							<Ionicons
+								name="chevron-forward"
+								size={18}
+								color={theme.mutedForeground}
+							/>
+						}
+						onPress={() => router.push("/(authenticated)/plan")}
+					/>
+					<ListRow
+						icon={
+							<Ionicons
 								name="desktop-outline"
 								size={20}
 								color={theme.mutedForeground}

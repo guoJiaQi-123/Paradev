@@ -157,6 +157,18 @@ export default function AuthenticatedLayout() {
 					})}
 				/>
 				<Stack.Screen
+					name="discussions/index"
+					options={{ ...pageScreenOptions, title: "讨论室" }}
+				/>
+				<Stack.Screen
+					name="discussions/[host]/[id]"
+					options={{ ...pageScreenOptions, title: "讨论" }}
+				/>
+				<Stack.Screen
+					name="plan/index"
+					options={{ ...pageScreenOptions, title: "计划与复盘" }}
+				/>
+				<Stack.Screen
 					name="settings/index"
 					options={settingsScreenOptions(t({ message: "Settings" }))}
 				/>
