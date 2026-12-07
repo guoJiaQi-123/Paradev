@@ -59,6 +59,8 @@ export const FULL_ACCESS_MODE: Record<string, string | null> = {
 	"codex-acp": "agent-full-access",
 	"pdev-acp": "bypassPermissions",
 	"pi-acp": null,
+	// No bypass mode; auto still asks before irreversible actions.
+	"agy-acp": "auto",
 };
 
 export type Stance = "支持" | "反对" | "修正";

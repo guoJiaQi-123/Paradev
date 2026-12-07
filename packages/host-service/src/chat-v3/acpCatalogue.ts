@@ -95,6 +95,15 @@ export const ACP_HARNESSES: Record<string, AcpHarness> = {
 		forkAtMessage: true,
 		note: "Ungated: every release, from 0.1.0 on, ships `pdev acp`, so there is no older build to reject and no upgrade command. `pdev acp` is its own ACP server, so no adapter. The desktop bundles it and needs no env: pdev signs in to the router through the superset CLI on PATH.",
 	},
+	"agy-acp": {
+		registryId: "agy-acp",
+		binary: "agy",
+		args: ["acp"],
+		minVersion: "1.5.25",
+		upgrade: "agy update",
+		fullAccessModeId: "auto",
+		note: "1.5.25 verified: `agy acp` is its own ACP server (protocol 1), so no adapter; session/new returns models, a model config option, and default / accept-edits / auto / plan modes. It has no bypass mode and ignores --dangerously-skip-permissions, so chats start in auto, which still asks before irreversible actions.",
+	},
 };
 
 /**
@@ -118,6 +127,7 @@ const ACP_HARNESS_BY_PRESET: Record<string, string> = {
 	opencode: "opencode-acp",
 	pi: "pi-acp",
 	pdev: "pdev-acp",
+	agy: "agy-acp",
 };
 
 export function acpHarnessForPreset(presetId: string): string | undefined {
