@@ -7,7 +7,6 @@ import { resolveConfiguredShell } from "./user-shell.ts";
 const SHELL_ENV_TIMEOUT_MS = 8_000;
 const CACHE_TTL_MS = 60_000;
 const DELIMITER = "__SUPERSET_SHELL_ENV__";
-const DIAGNOSTIC_OUTPUT_LIMIT = 200;
 
 const SHELL_BOOTSTRAP_KEYS = [
 	"HOME",
@@ -124,12 +123,6 @@ export function parseEnvOutput(stdout: string): Record<string, string> {
 	return result;
 }
 
-function truncateForDiagnostics(value: string): string {
-	const trimmed = value.trim();
-	if (trimmed.length <= DIAGNOSTIC_OUTPUT_LIMIT) return trimmed;
-	return `${trimmed.slice(0, DIAGNOSTIC_OUTPUT_LIMIT)}…`;
-}
-
 function spawnCleanShellEnv(): Promise<Record<string, string>> {
 	return new Promise((resolve, reject) => {
 		const shell = resolveShellForEnv();
@@ -152,7 +145,7 @@ function spawnCleanShellEnv(): Promise<Record<string, string>> {
 		try {
 			child = spawn(shell, ["-i", "-l", "-c", command], {
 				detached: true,
-				stdio: ["ignore", "pipe", "pipe"],
+				stdio: ["ignore", "pipe", "ignore"],
 				env,
 				cwd,
 			});
@@ -165,14 +158,13 @@ function spawnCleanShellEnv(): Promise<Record<string, string>> {
 		}
 
 		const stdoutBuffers: Buffer[] = [];
-		const stderrBuffers: Buffer[] = [];
 
-		// Settling releases this process's read ends of the two pipes. The
+		// Settling releases this process's read end of the stdout pipe. The
 		// shell's rc files run whatever the user put there, and a daemon they
-		// start inherits the shell's stdout/stderr: it keeps the write ends open
+		// start inherits the shell's stdout: it keeps the write end open
 		// after the shell exits, so `close` never fires on its own and, without
-		// this, the two descriptors stay in this process's table until that
-		// daemon dies. Every timed-out resolution then leaked two more (nothing
+		// this, the descriptor stays in this process's table until that
+		// daemon dies. Every timed-out resolution then leaked one more (nothing
 		// is cached on failure, and the credential path resolves the env on
 		// every status poll), until the table filled and git could not be
 		// spawned at all — see HOST-SERVICE-4E.
@@ -182,7 +174,6 @@ function spawnCleanShellEnv(): Promise<Record<string, string>> {
 			settled = true;
 			clearTimeout(timeout);
 			child.stdout?.destroy();
-			child.stderr?.destroy();
 			outcome();
 		};
 
@@ -204,7 +195,6 @@ function spawnCleanShellEnv(): Promise<Record<string, string>> {
 			stdoutBuffers.push(data);
 			finishIfOutputComplete();
 		});
-		child.stderr?.on("data", (data: Buffer) => stderrBuffers.push(data));
 
 		const timeout = setTimeout(() => {
 			if (child.pid) {
@@ -242,17 +232,11 @@ function spawnCleanShellEnv(): Promise<Record<string, string>> {
 		function finish(code: number | null, signal: NodeJS.Signals | null) {
 			settle(() => {
 				const stdout = Buffer.concat(stdoutBuffers).toString("utf8");
-				const stderr = Buffer.concat(stderrBuffers).toString("utf8").trim();
-				if (stderr) {
-					console.debug("[terminal-clean-shell-env] stderr:", stderr);
-				}
 
 				if (code !== 0 && code !== null) {
 					return reject(
 						new Error(
-							`Shell ${shell} exited with code ${code}${signal ? `, signal ${signal}` : ""}` +
-								(stderr ? ` stderr=${truncateForDiagnostics(stderr)}` : "") +
-								(stdout ? ` stdout=${truncateForDiagnostics(stdout)}` : ""),
+							`Shell ${shell} exited with code ${code}${signal ? `, signal ${signal}` : ""}`,
 						),
 					);
 				}
@@ -261,14 +245,7 @@ function spawnCleanShellEnv(): Promise<Record<string, string>> {
 					resolve(parseEnvOutput(stdout));
 				} catch (error) {
 					const detail = error instanceof Error ? error.message : String(error);
-					reject(
-						new Error(
-							`${detail} (shell=${shell}` +
-								` stdout=${truncateForDiagnostics(stdout)}` +
-								(stderr ? ` stderr=${truncateForDiagnostics(stderr)}` : "") +
-								")",
-						),
-					);
+					reject(new Error(`${detail} (shell=${shell})`));
 				}
 			});
 		}
