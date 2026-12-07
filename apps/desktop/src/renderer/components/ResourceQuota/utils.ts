@@ -20,6 +20,7 @@ const RESOURCE_BRANDS: Record<string, ResourceBrandStyle> = {
 	doubaowork: { shortLabel: "豆", accent: "#4066e0" },
 	workbuddy: { shortLabel: "WB", accent: "#db4785" },
 	maso: { shortLabel: "M", accent: "#5c6ecc" },
+	antigravity: { shortLabel: "AG", accent: "#3b82f6" },
 };
 
 export function getResourceBrand(resource: QuotaResource): ResourceBrandStyle {

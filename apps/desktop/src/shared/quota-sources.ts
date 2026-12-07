@@ -3,6 +3,7 @@ export const ALLOWED_QUOTA_SOURCES = [
 	"claude_code",
 	"claude",
 	"codex",
+	"antigravity",
 	"llmbox",
 	"traex",
 	"trae_cn",
