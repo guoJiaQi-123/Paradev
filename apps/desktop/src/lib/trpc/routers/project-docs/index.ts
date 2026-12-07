@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
+import { HTML_PREVIEW_SCHEME } from "@superset/shared/html-preview";
 import { dialog } from "electron";
 import { SUPERSET_HOME_DIR } from "main/lib/app-environment";
 import { z } from "zod";
@@ -25,6 +26,51 @@ const MAX_HTML_BYTES = 32 * 1024 * 1024;
 const LIST_TTL_MS = 30_000;
 
 const store = createDocsStore(join(SUPERSET_HOME_DIR, "project-docs-cache"));
+
+/*
+ * Reports are served to their frame from the preview scheme, with their own
+ * policy as a header. A srcdoc frame would inherit the app's policy, which has
+ * no 'unsafe-inline' for scripts, and every chart and tree would stay empty.
+ * The frame stays sandboxed without allow-same-origin, so a report reaches the
+ * web as it would on the Miaoda site but none of Paradev.
+ */
+const DOC_HOST = "project-doc";
+const DOC_PREFIX = `${HTML_PREVIEW_SCHEME}://${DOC_HOST}/`;
+const DOC_HEADERS = {
+	"Content-Type": "text/html; charset=utf-8",
+	"Content-Security-Policy": [
+		"default-src 'none'",
+		"script-src 'unsafe-inline' 'unsafe-eval' https: data: blob:",
+		"style-src 'unsafe-inline' https: data:",
+		"img-src https: http: data: blob:",
+		"font-src https: data:",
+		"media-src https: data: blob:",
+		"connect-src https: data: blob:",
+		"worker-src data: blob:",
+		"form-action 'none'",
+		"base-uri 'none'",
+	].join("; "),
+	"X-Content-Type-Options": "nosniff",
+	"Referrer-Policy": "no-referrer",
+	"Cache-Control": "no-store",
+};
+
+function docUrl(documentId: string, updatedAt: string) {
+	return `${DOC_PREFIX}?id=${encodeURIComponent(documentId)}&v=${encodeURIComponent(updatedAt)}`;
+}
+
+export const isProjectDocUrl = (url: string) => url.startsWith(DOC_PREFIX);
+
+/** Answers a report frame from the disk cache that `readDoc` filled. */
+export async function serveProjectDoc(request: Request): Promise<Response> {
+	const params = new URL(request.url).searchParams;
+	const id = params.get("id");
+	const version = params.get("v");
+	const hit = id && version !== null ? await store.readHtml(id, version) : null;
+	return hit
+		? new Response(hit.html, { headers: DOC_HEADERS })
+		: new Response("Not found", { status: 404 });
+}
 
 interface Cached<T> {
 	items: T[];
@@ -149,7 +195,13 @@ export const createProjectDocsRouter = () => {
 				const { documentId, updatedAt } = input;
 				if (!input.forceRefresh) {
 					const hit = await store.readHtml(documentId, updatedAt);
-					if (hit) return { ...hit, error: null };
+					if (hit) {
+						return {
+							url: docUrl(documentId, hit.updatedAt),
+							updatedAt: hit.updatedAt,
+							error: null,
+						};
+					}
 				}
 				try {
 					return await shared(`read:${documentId}`, async () => {
@@ -164,15 +216,18 @@ export const createProjectDocsRouter = () => {
 							typeof doc.updatedAt === "string"
 								? doc.updatedAt
 								: (updatedAt ?? "");
-						await store
-							.writeHtml(documentId, version, html)
-							.catch(() => undefined);
-						return { html, updatedAt: version, error: null };
+						// The frame reads it back from disk; the HTML never crosses IPC.
+						await store.writeHtml(documentId, version, html);
+						return {
+							url: docUrl(documentId, version),
+							updatedAt: version,
+							error: null,
+						};
 					});
 				} catch (err) {
 					const stale = await store.readHtml(documentId);
 					return {
-						html: stale?.html ?? null,
+						url: stale ? docUrl(documentId, stale.updatedAt) : null,
 						updatedAt: stale?.updatedAt ?? null,
 						error: errorMessage(err),
 					};

@@ -37,6 +37,10 @@ import {
 	parseAuthDeepLink,
 } from "lib/trpc/routers/auth/utils/auth-functions";
 import { stopSpawnedLocalWebApps } from "lib/trpc/routers/local-web-apps";
+import {
+	isProjectDocUrl,
+	serveProjectDoc,
+} from "lib/trpc/routers/project-docs";
 import { applyShellEnvToProcess } from "lib/trpc/routers/utils/shell-env";
 import { env as mainEnv } from "main/env.main";
 import {
@@ -84,11 +88,11 @@ import { setWorkspaceDockIcon } from "./lib/dock-icon";
 import { loadWebviewBrowserExtension } from "./lib/extensions";
 import { getHostServiceCoordinator } from "./lib/host-service-coordinator";
 import { htmlPreviewProtocolHandler } from "./lib/html-preview-protocol";
+import { getLanRemoteServer } from "./lib/lan-remote/lan-remote-server";
 import { resolveAppLocale } from "./lib/language";
 import { localDb } from "./lib/local-db";
 import { requestLocalNetworkAccess } from "./lib/local-network-permission";
 import { menuEmitter } from "./lib/menu-events";
-import { getLanRemoteServer } from "./lib/lan-remote/lan-remote-server";
 import { allowRendererToReachDeviceHub } from "./lib/mobile-hub-origin";
 import {
 	adoptDesktopInstalls,
@@ -613,10 +617,15 @@ if (!gotTheLock) {
 				.protocol.handle("superset-font", fontProtocolHandler);
 		}
 
-		protocol.handle(HTML_PREVIEW_SCHEME, htmlPreviewProtocolHandler);
+		// Project Docs reports share the preview scheme, served from their disk cache.
+		const previewHandler = (request: Request) =>
+			isProjectDocUrl(request.url)
+				? serveProjectDoc(request)
+				: htmlPreviewProtocolHandler(request);
+		protocol.handle(HTML_PREVIEW_SCHEME, previewHandler);
 		session
 			.fromPartition("persist:superset")
-			.protocol.handle(HTML_PREVIEW_SCHEME, htmlPreviewProtocolHandler);
+			.protocol.handle(HTML_PREVIEW_SCHEME, previewHandler);
 
 		ensureProjectIconsDir();
 		setWorkspaceDockIcon();

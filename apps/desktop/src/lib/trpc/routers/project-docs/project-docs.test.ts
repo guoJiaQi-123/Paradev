@@ -128,17 +128,26 @@ describe("docs store", () => {
 	test("keeps one HTML version per report and reads it back exactly", async () => {
 		const dir = await mkdtemp(join(tmpdir(), "project-docs-store-"));
 		const store = createDocsStore(dir);
-		await store.writeHtml("doc/1", "2026-12-01T00:00:00Z", "old");
-		await store.writeHtml("doc/1", "2026-12-02T00:00:00Z", "new");
-		expect(await store.readHtml("doc/1", "2026-12-01T00:00:00Z")).toBeNull();
-		expect(await store.readHtml("doc/1", "2026-12-02T00:00:00Z")).toEqual({
+		await store.writeHtml("doc-1", "2026-12-01T00:00:00Z", "old");
+		await store.writeHtml("doc-1", "2026-12-02T00:00:00Z", "new");
+		expect(await store.readHtml("doc-1", "2026-12-01T00:00:00Z")).toBeNull();
+		expect(await store.readHtml("doc-1", "2026-12-02T00:00:00Z")).toEqual({
 			html: "new",
 			updatedAt: "2026-12-02T00:00:00Z",
 		});
-		expect((await store.readHtml("doc/1"))?.html).toBe("new");
-		expect(
-			await readdir(join(dir, "html", encodeURIComponent("doc/1"))),
-		).toHaveLength(1);
+		expect((await store.readHtml("doc-1"))?.html).toBe("new");
+		expect(await readdir(join(dir, "html", "doc-1"))).toHaveLength(1);
+	});
+
+	// Report frames ask for ids by URL; nothing outside the cache's html folder is reachable.
+	test("rejects ids that would leave the cache folder", async () => {
+		const store = createDocsStore(
+			await mkdtemp(join(tmpdir(), "project-docs-store-")),
+		);
+		await store.writeSnapshot({ spaces: [], documents: [] });
+		await expect(store.writeHtml("../x", "v", "evil")).rejects.toThrow();
+		expect(await store.readHtml("..", "lists.json")).toBeNull();
+		expect(await store.readHtml("../lists")).toBeNull();
 	});
 
 	test("spaces and documents written at once both survive", async () => {

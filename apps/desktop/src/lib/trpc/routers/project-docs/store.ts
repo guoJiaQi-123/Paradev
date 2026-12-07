@@ -26,7 +26,11 @@ export interface Snapshot {
 
 export function createDocsStore(dir: string) {
 	const listsFile = join(dir, "lists.json");
-	const htmlDir = (id: string) => join(dir, "html", encodeURIComponent(id));
+	const htmlDir = (id: string) => {
+		// Ids come from frame URLs too; keep them to plain names inside the cache.
+		if (!/^[\w-]{1,128}$/.test(id)) throw new Error("bad document id");
+		return join(dir, "html", id);
+	};
 	const versionFile = (id: string, updatedAt: string) =>
 		join(htmlDir(id), `${encodeURIComponent(updatedAt || "unknown")}.html`);
 

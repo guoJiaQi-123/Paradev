@@ -1058,11 +1058,13 @@ export function ProjectDocsPage() {
 											<LuLoaderCircle className="size-4 animate-spin" />
 											<span>正在加载 HTML 报告…</span>
 										</div>
-									) : readDocQuery.data?.html ? (
+									) : readDocQuery.data?.url ? (
 										<iframe
 											key={`${selectedDoc.id}:${selectedDoc.updatedAt}`}
 											title={selectedDoc.name}
-											srcDoc={readDocQuery.data.html}
+											// Served with its own policy; a srcdoc frame would inherit
+											// the app's, which blocks the report's inline scripts.
+											src={readDocQuery.data.url}
 											sandbox="allow-scripts allow-forms allow-downloads allow-modals"
 											// The iframe would swallow pointer events mid-drag and stall the divider.
 											className={cn(
