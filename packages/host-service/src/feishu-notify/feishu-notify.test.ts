@@ -36,6 +36,22 @@ describe("notifyHeading", () => {
 		);
 	});
 
+	it("stays quiet while the agent left background work running", () => {
+		// A monitor or subagent still running means the turn is not the end of
+		// the work: the agent speaks again when it reports.
+		expect(notifyHeading(turn(0), "Stop", 40_000, 30_000, 1)).toBeNull();
+		expect(notifyHeading(turn(0), "Stop", 40_000, 30_000, 0)?.text).toBe(
+			"跑完了",
+		);
+		// Waiting and failing still interrupt, whatever is running.
+		expect(
+			notifyHeading(turn(0), "PermissionRequest", 1, 30_000, 2)?.text,
+		).toBe("等你批准");
+		expect(notifyHeading(turn(0), "Failed", 1, 30_000, 2)?.text).toBe(
+			"出错停下了",
+		);
+	});
+
 	it("says a turn finished only when it ran long enough", () => {
 		expect(notifyHeading(turn(0), "Stop", 40_000, 30_000)?.text).toBe("跑完了");
 		expect(notifyHeading(turn(0), "Stop", 5_000, 30_000)).toBeNull();

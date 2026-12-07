@@ -162,10 +162,14 @@ export function notifyHeading(
 	type: AgentLifecycleEventType,
 	at: number,
 	minTurnMs: number,
+	backgroundTasks = 0,
 ): { text: string; template: "orange" | "red" | "green" } | null {
 	if (type === "PermissionRequest")
 		return { text: "等你批准", template: "orange" };
 	if (type === "Failed") return { text: "出错停下了", template: "red" };
+	// The turn ended but the agent left work running (a monitor, a subagent),
+	// so it is not finished and will say more on its own.
+	if (backgroundTasks > 0) return null;
 	if (type === "Stop" && prev?.type === "Start" && at - prev.since >= minTurnMs)
 		return { text: "跑完了", template: "green" };
 	return null;
@@ -205,6 +209,7 @@ export function notifyAgentLifecycle(
 		event.eventType,
 		event.occurredAt,
 		(settings.minTurnSeconds ?? 30) * 1000,
+		ctx.terminalAgentStore.getChat(event.terminalId)?.backgroundTasks?.length,
 	);
 	if (!heading) return;
 
