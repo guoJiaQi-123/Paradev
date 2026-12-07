@@ -1,5 +1,28 @@
 import { describe, expect, it } from "bun:test";
-import { notifyHeading } from "./feishu-notify";
+import { clipMarkdown, escapeCardMarkup, notifyHeading } from "./feishu-notify";
+
+describe("clipMarkdown", () => {
+	it("cuts on a line boundary, never inside a table row", () => {
+		const table = "| a | b |\n|---|---|\n| **x** | `y` |\n| z | w |";
+		expect(clipMarkdown(table, 100)).toBe(table);
+		expect(clipMarkdown(table, 30)).toBe("| a | b |\n|---|---|\n…");
+	});
+
+	it("closes a code block the cut left open", () => {
+		expect(clipMarkdown("```ts\nconst a = 1;\nconst b = 2;\n```", 22)).toBe(
+			"```ts\nconst a = 1;\n```\n…",
+		);
+	});
+});
+
+describe("escapeCardMarkup", () => {
+	it("stops agent text from @-ing everyone, but leaves code alone", () => {
+		expect(escapeCardMarkup("hi <at id=all></at> `a<b` ok")).toBe(
+			"hi &#60;at id=all>&#60;/at> `a<b` ok",
+		);
+		expect(escapeCardMarkup("```\n<div>\n```")).toBe("```\n<div>\n```");
+	});
+});
 
 describe("notifyHeading", () => {
 	const turn = (since: number) => ({ type: "Start" as const, since });

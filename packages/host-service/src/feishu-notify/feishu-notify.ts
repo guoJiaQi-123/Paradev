@@ -66,32 +66,24 @@ function send({ webhook, secret }: FeishuConfig, card: Card) {
 				return { timestamp, sign };
 			})()
 		: {};
-	const elements: unknown[] = [
-		{
-			tag: "div",
-			text: { tag: "lark_md", content: card.lines.join("\n") },
-		},
-	];
-	if (card.body) {
-		elements.push({
-			tag: "div",
-			text: { tag: "plain_text", content: card.body },
-		});
-	}
+	// Card 2.0: its markdown component renders the tables, code and lists
+	// agents write; 1.0's lark_md and plain_text showed them as raw text.
+	const elements: unknown[] = [];
+	if (card.lines.length > 0)
+		elements.push({ tag: "markdown", content: card.lines.join("\n") });
+	if (card.body) elements.push({ tag: "markdown", content: card.body });
 	if (card.link) {
 		elements.push({
-			tag: "action",
-			actions: [
+			tag: "button",
+			type: "primary",
+			text: { tag: "plain_text", content: "在手机上打开" },
+			behaviors: [
 				{
-					tag: "button",
-					type: "primary",
-					text: { tag: "plain_text", content: "在手机上打开" },
-					multi_url: {
-						url: card.link,
-						ios_url: card.link,
-						android_url: card.link,
-						pc_url: "",
-					},
+					type: "open_url",
+					default_url: card.link,
+					ios_url: card.link,
+					android_url: card.link,
+					pc_url: "",
 				},
 			],
 		});
@@ -103,12 +95,12 @@ function send({ webhook, secret }: FeishuConfig, card: Card) {
 			...signed,
 			msg_type: "interactive",
 			card: {
-				config: { wide_screen_mode: true },
+				schema: "2.0",
 				header: {
 					title: { tag: "plain_text", content: card.title },
 					template: card.template,
 				},
-				elements,
+				body: { elements },
 			},
 		}),
 	})
@@ -124,8 +116,36 @@ function send({ webhook, secret }: FeishuConfig, card: Card) {
 		.catch((error) => console.warn("[feishu-notify] send failed", error));
 }
 
-const clip = (text: string, max: number) =>
-	text.length > max ? `${text.slice(0, max)}…` : text;
+/**
+ * Whole lines up to `max` characters, so a cut never lands inside a table row
+ * or a bold; a code block left open is closed.
+ */
+export function clipMarkdown(text: string, max: number): string {
+	if (text.length <= max) return text;
+	const kept: string[] = [];
+	let used = 0;
+	for (const line of text.split("\n")) {
+		if (used + line.length > max) break;
+		kept.push(line);
+		used += line.length + 1;
+	}
+	// ponytail: a single line longer than `max` is cut mid-line and may split a bold.
+	if (kept.length === 0) kept.push(text.slice(0, max));
+	if (kept.filter((line) => line.trimStart().startsWith("```")).length % 2)
+		kept.push("```");
+	return `${kept.join("\n")}\n…`;
+}
+
+/**
+ * Agent text goes to a shared chat, where card markdown reads Feishu tags
+ * (`<at id=all>`, `<font>`…) as markup; outside code, `<` is shown literally.
+ */
+export function escapeCardMarkup(text: string): string {
+	return text
+		.split(/(```[\s\S]*?```|`[^`\n]*`)/)
+		.map((part, index) => (index % 2 ? part : part.replace(/</g, "&#60;")))
+		.join("");
+}
 
 const AGENT_NAMES: Record<string, string> = {
 	claude: "Claude",
@@ -133,6 +153,7 @@ const AGENT_NAMES: Record<string, string> = {
 	pi: "Pi",
 	pdev: "Pdev",
 	opencode: "OpenCode",
+	agy: "Antigravity",
 };
 
 /** What a change of state is worth saying, if anything. */
@@ -211,7 +232,9 @@ export function notifyAgentLifecycle(
 			project ? `**项目**：${project.name}` : "",
 			minutes ? `**用时**：约 ${minutes} 分钟` : "",
 		].filter(Boolean),
-		body: event.preview ? clip(event.preview.trim(), 300) : undefined,
+		body: event.preview
+			? escapeCardMarkup(clipMarkdown(event.preview.trim(), 1000))
+			: undefined,
 		link: `paradev://workspace/${event.workspaceId}?tab=${encodeURIComponent(event.terminalId)}`,
 	});
 }
