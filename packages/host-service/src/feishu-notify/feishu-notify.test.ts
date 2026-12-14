@@ -1,5 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { clipMarkdown, escapeCardMarkup, notifyHeading } from "./feishu-notify";
+import {
+	clipMarkdown,
+	escapeCardMarkup,
+	nextLifecycleState,
+	notifyHeading,
+} from "./feishu-notify";
 
 describe("clipMarkdown", () => {
 	it("cuts on a line boundary, never inside a table row", () => {
@@ -58,5 +63,26 @@ describe("notifyHeading", () => {
 		// No turn seen (a restart, or a stop after an approval prompt): quiet.
 		expect(notifyHeading(undefined, "Stop", 40_000, 30_000)).toBeNull();
 		expect(notifyHeading(turn(0), "Start", 40_000, 30_000)).toBeNull();
+	});
+});
+
+describe("nextLifecycleState", () => {
+	it("keeps the work's start when the agent picks it up again", () => {
+		const s = 1_000_000;
+		const start = nextLifecycleState(undefined, "Start", s, 0);
+		// A monitor ended mid-turn: the turn stops with nothing running and the
+		// agent starts again 4 s later to read the result.
+		const stop = nextLifecycleState(start, "Stop", s + 39_000, 0);
+		const again = nextLifecycleState(stop, "Start", s + 43_000, 0);
+		expect(again.since).toBe(s);
+		// It armed a new monitor; that one reports an hour later.
+		const waiting = nextLifecycleState(again, "Stop", s + 70_000, 1);
+		const report = nextLifecycleState(waiting, "Start", s + 3_600_000, 0);
+		expect(report.since).toBe(s);
+		// A new prompt long after the work ended is new work.
+		const done = nextLifecycleState(report, "Stop", s + 3_610_000, 0);
+		expect(nextLifecycleState(done, "Start", s + 3_700_000, 0).since).toBe(
+			s + 3_700_000,
+		);
 	});
 });

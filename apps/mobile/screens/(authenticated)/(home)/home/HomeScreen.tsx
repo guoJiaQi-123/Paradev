@@ -60,6 +60,7 @@ import { NewChatWidget } from "./components/NewChatWidget";
 import { targetKeyFor } from "./components/NewChatWidget/hooks/useNewChatTargets";
 import { useNewSessionPreferencesStore } from "./components/NewChatWidget/stores/newSessionPreferencesStore";
 import { OrganizationHeaderButton } from "./components/OrganizationHeaderButton";
+import { PlanStrip } from "./components/PlanStrip";
 import { ScopeBar } from "./components/ScopeBar";
 import { useAgentLiveActivity } from "./hooks/useAgentLiveActivity";
 import { useAppReviewPrompt } from "./hooks/useAppReviewPrompt";
@@ -741,11 +742,14 @@ export function HomeScreen() {
 					keyExtractor={homeListEntryKey}
 					renderItem={renderItem}
 					ListHeaderComponent={
-						sideInset.row ? (
-							<View style={sideInset.row}>{scopeBar}</View>
-						) : (
-							scopeBar
-						)
+						<>
+							<PlanStrip />
+							{sideInset.row ? (
+								<View style={sideInset.row}>{scopeBar}</View>
+							) : (
+								scopeBar
+							)}
+						</>
 					}
 					ListFooterComponent={
 						!cloudScope && (archivedCount > 0 || idleIds.length > 0) ? (

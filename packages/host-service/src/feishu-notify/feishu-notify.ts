@@ -16,18 +16,21 @@ import type { HostServiceContext } from "../types";
  * discussion that stopped on its own. Off until ~/.paradev/feishu-notify.json
  * exists — `{ "webhook": "https://open.feishu.cn/…/hook/…", "secret"?: "…",
  * "minTurnSeconds"?: 30 }` — and re-read when that file changes, so turning
- * it on or off needs no restart.
+ * it on or off needs no restart. `planMorning` / `planEvening` ("HH:MM",
+ * Beijing time, or null for off) move the plan's two daily cards.
  */
-interface FeishuConfig {
+export interface FeishuConfig {
 	webhook: string;
 	secret?: string;
 	minTurnSeconds?: number;
+	planMorning?: string | null;
+	planEvening?: string | null;
 }
 
 const CONFIG_FILE = () => join(resolveAppHomeDir(), "feishu-notify.json");
 let cached: { mtimeMs: number; config: FeishuConfig | null } | null = null;
 
-function config(): FeishuConfig | null {
+export function config(): FeishuConfig | null {
 	try {
 		const { mtimeMs } = statSync(CONFIG_FILE());
 		if (cached?.mtimeMs !== mtimeMs) {
@@ -48,7 +51,7 @@ function config(): FeishuConfig | null {
 	}
 }
 
-type Card = {
+export type Card = {
 	title: string;
 	template: "orange" | "red" | "green" | "blue";
 	lines: string[];
@@ -56,7 +59,7 @@ type Card = {
 	link?: string;
 };
 
-function send({ webhook, secret }: FeishuConfig, card: Card) {
+export function send({ webhook, secret }: FeishuConfig, card: Card) {
 	const signed = secret
 		? (() => {
 				const timestamp = String(Math.floor(Date.now() / 1000));
@@ -175,12 +178,44 @@ export function notifyHeading(
 	return null;
 }
 
+// A background task that ends during a turn is reported to the agent only
+// after the turn, which then starts again a few seconds later.
+const FINISH_GRACE_MS = 15_000;
+
+type LifecycleState = {
+	type: AgentLifecycleEventType;
+	since: number;
+	turnStart?: number;
+	background?: boolean;
+};
+
+/** A Start that continues the work of the last turn keeps that turn's start. */
+export function nextLifecycleState(
+	prev: LifecycleState | undefined,
+	type: AgentLifecycleEventType,
+	at: number,
+	backgroundTasks: number,
+): LifecycleState {
+	if (type === "Stop" && prev?.type === "Start")
+		return {
+			type,
+			since: at,
+			turnStart: prev.since,
+			background: backgroundTasks > 0,
+		};
+	if (
+		type === "Start" &&
+		prev?.type === "Stop" &&
+		prev.turnStart !== undefined &&
+		(prev.background || at - prev.since < FINISH_GRACE_MS)
+	)
+		return { type, since: prev.turnStart };
+	return { type, since: at };
+}
+
 // Last state per session, to notify on changes only. A host restart forgets
 // it, so the first event after one is never a "finished".
-const lastState = new Map<
-	string,
-	{ type: AgentLifecycleEventType; since: number }
->();
+const lastState = new Map<string, LifecycleState>();
 
 export function notifyAgentLifecycle(
 	ctx: HostServiceContext,
@@ -197,10 +232,16 @@ export function notifyAgentLifecycle(
 	if (event.eventType === "Attached" || event.eventType === "Detached") return;
 	const prev = lastState.get(event.terminalId);
 	if (prev?.type === event.eventType) return;
-	lastState.set(event.terminalId, {
-		type: event.eventType,
-		since: event.occurredAt,
-	});
+	const backgroundTasks = () =>
+		ctx.terminalAgentStore.getChat(event.terminalId)?.backgroundTasks?.length ??
+		0;
+	const state = nextLifecycleState(
+		prev,
+		event.eventType,
+		event.occurredAt,
+		backgroundTasks(),
+	);
+	lastState.set(event.terminalId, state);
 	const settings = config();
 	if (!settings) return;
 
@@ -209,10 +250,26 @@ export function notifyAgentLifecycle(
 		event.eventType,
 		event.occurredAt,
 		(settings.minTurnSeconds ?? 30) * 1000,
-		ctx.terminalAgentStore.getChat(event.terminalId)?.backgroundTasks?.length,
+		backgroundTasks(),
 	);
 	if (!heading) return;
+	if (heading.template !== "green") {
+		sendLifecycle(ctx, settings, event, heading, prev);
+		return;
+	}
+	setTimeout(() => {
+		if (lastState.get(event.terminalId) === state && backgroundTasks() === 0)
+			sendLifecycle(ctx, settings, event, heading, prev);
+	}, FINISH_GRACE_MS).unref();
+}
 
+function sendLifecycle(
+	ctx: HostServiceContext,
+	settings: FeishuConfig,
+	event: Parameters<typeof notifyAgentLifecycle>[1],
+	heading: NonNullable<ReturnType<typeof notifyHeading>>,
+	prev: LifecycleState | undefined,
+): void {
 	const workspace = ctx.db.query.workspaces
 		.findFirst({
 			where: eq(workspaces.id, event.workspaceId),

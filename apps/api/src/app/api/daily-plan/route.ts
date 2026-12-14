@@ -4,6 +4,16 @@ import { mkdir, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type NextRequest, NextResponse } from "next/server";
+import {
+	type DayActivity,
+	daysOnPlan,
+	formatReview,
+	LONG_RUNNING_DAYS,
+	planDayActivity,
+	reviewDraft,
+	withDayReview,
+} from "@/lib/daily-plan";
+import { readSynced } from "@/lib/synced-json";
 
 export const dynamic = "force-dynamic";
 
@@ -136,7 +146,7 @@ function todayBeijing(): string {
 
 function getIsoWeekKey(dateStr: string): string {
 	const [y, m, d] = dateStr.split("-").map(Number);
-	const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+	const dt = new Date(Date.UTC(y || 2026, (m || 1) - 1, d || 1));
 	const dayNum = dt.getUTCDay() || 7;
 	dt.setUTCDate(dt.getUTCDate() + 4 - dayNum);
 	const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1));
@@ -214,7 +224,9 @@ function getMonthDates(month: string): string[] {
 	const totalDays = new Date(Date.UTC(y || 2026, m || 1, 0)).getUTCDate();
 	const dates: string[] = [];
 	for (let d = 1; d <= totalDays; d += 1) {
-		dates.push(`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+		dates.push(
+			`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`,
+		);
 	}
 	return dates;
 }
@@ -258,7 +270,10 @@ async function readRecurringRules(): Promise<RecurringRule[]> {
 
 async function writeRecurringRules(rules: RecurringRule[]): Promise<void> {
 	const filePath = join(getPlanDataRoot(), "recurring.json");
-	await writeJsonAtomic(filePath, { rules, updatedAt: new Date().toISOString() });
+	await writeJsonAtomic(filePath, {
+		rules,
+		updatedAt: new Date().toISOString(),
+	});
 }
 
 async function readJsonFile<T>(filePath: string): Promise<T | null> {
@@ -318,6 +333,108 @@ async function findCarryOverItems(
 		}
 	}
 	return { fromDate: null, items: [] };
+}
+
+const dayPathOf = (date: string) =>
+	join(getPlanDataRoot(), "days", `${date}.json`);
+const weekPathOf = (weekKey: string) =>
+	join(getPlanDataRoot(), "weeks", `${weekKey}.json`);
+const isOpenItem = (item: PlanItem) =>
+	item.status === "todo" || item.status === "in_progress";
+const sameTitle = (a: string, b: string) =>
+	a.trim().toLowerCase() === b.trim().toLowerCase();
+const newId = (prefix: string) =>
+	`${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+function addDays(date: string, days: number): string {
+	const [y, m, d] = date.split("-").map(Number);
+	return formatDateUTC(
+		new Date(Date.UTC(y || 2026, (m || 1) - 1, (d || 1) + days)),
+	);
+}
+
+/** Saved days before `date`, newest first. */
+async function readPreviousDays(
+	date: string,
+	count = 10,
+): Promise<DayPlanRecord[]> {
+	let dates: string[] = [];
+	try {
+		dates = (await readdir(join(getPlanDataRoot(), "days")))
+			.filter((f) => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
+			.map((f) => f.replace(/\.json$/, ""))
+			.filter((d) => d < date)
+			.sort()
+			.reverse()
+			.slice(0, count);
+	} catch {
+		return [];
+	}
+	const days = await Promise.all(
+		dates.map((d) => readJsonFile<DayPlanRecord>(dayPathOf(d))),
+	);
+	return days.filter((day): day is DayPlanRecord => day !== null);
+}
+
+/** A week not planned yet starts with the open goals of the last planned one. */
+async function readWeekWithCarry(weekKey: string): Promise<WeekPlanRecord> {
+	const week = await readJsonFile<WeekPlanRecord>(weekPathOf(weekKey));
+	if (week) return week;
+	const { startDate } = getWeekBounds(weekKey);
+	for (let back = 1; back <= 4; back += 1) {
+		const previousKey = getIsoWeekKey(addDays(startDate, -7 * back));
+		const previous = await readJsonFile<WeekPlanRecord>(
+			weekPathOf(previousKey),
+		);
+		if (!previous) continue;
+		return {
+			...emptyWeekRecord(weekKey),
+			items: previous.items.filter(isOpenItem),
+		};
+	}
+	return emptyWeekRecord(weekKey);
+}
+
+function withWeekGoals(
+	week: WeekPlanRecord,
+	items: PlanItem[],
+): WeekPlanRecord {
+	const added = items.filter(
+		(item) =>
+			!week.items.some(
+				(goal) =>
+					goal.status !== "dropped" && sameTitle(goal.title, item.title),
+			),
+	);
+	return {
+		...week,
+		items: [...week.items, ...added],
+		updatedAt: new Date().toISOString(),
+	};
+}
+
+async function readActivity(date: string): Promise<DayActivity> {
+	const activity = await readSynced<{ days?: Record<string, DayActivity> }>(
+		"plan-activity",
+		{},
+	);
+	return activity.days?.[date] ?? {};
+}
+
+/** Keeps the day's review in the growth log, `log/YYYY-MM.md` beside the plan. */
+async function writeReviewLog(date: string, review: string): Promise<void> {
+	const path = join(resolveEvolvingDir(), "log", `${date.slice(0, 7)}.md`);
+	try {
+		const text = await readFile(path, "utf-8").catch(() => null);
+		const next = withDayReview(text, date, review);
+		if (next === (text ?? "")) return;
+		await mkdir(join(path, ".."), { recursive: true });
+		const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+		await writeFile(tmp, next, "utf-8");
+		await rename(tmp, path);
+	} catch (error) {
+		console.warn("[daily-plan] growth log not written", error);
+	}
 }
 
 function formatPlanTextForLark(items: PlanItem[]): string {
@@ -449,8 +566,7 @@ print(json.dumps(out, ensure_ascii=False))
 				resolve({
 					ok: false,
 					status: "error",
-					message:
-						stderr?.trim() || err?.message || "调用 dp.py 同步飞书失败",
+					message: stderr?.trim() || err?.message || "调用 dp.py 同步飞书失败",
 				});
 			},
 		);
@@ -468,8 +584,7 @@ export async function GET(req: NextRequest) {
 	}
 
 	if (view === "month") {
-		const rawMonth =
-			searchParams.get("month") || todayBeijing().slice(0, 7);
+		const rawMonth = searchParams.get("month") || todayBeijing().slice(0, 7);
 		if (!isValidMonthKey(rawMonth)) {
 			return NextResponse.json(
 				{ error: "Invalid month format (expected YYYY-MM)" },
@@ -494,8 +609,7 @@ export async function GET(req: NextRequest) {
 					date,
 					total: items.length,
 					done: items.filter((it) => it.status === "done").length,
-					inProgress: items.filter((it) => it.status === "in_progress")
-						.length,
+					inProgress: items.filter((it) => it.status === "in_progress").length,
 					todo: items.filter((it) => it.status === "todo").length,
 					hasReview: Boolean(rec?.reviewNote?.trim()),
 					items,
@@ -511,27 +625,22 @@ export async function GET(req: NextRequest) {
 	}
 
 	if (view === "week") {
-		const rawWeek =
-			searchParams.get("week") || getIsoWeekKey(todayBeijing());
+		const rawWeek = searchParams.get("week") || getIsoWeekKey(todayBeijing());
 		if (!isValidWeekKey(rawWeek)) {
 			return NextResponse.json(
 				{ error: "Invalid week format (expected YYYY-Www)" },
 				{ status: 400 },
 			);
 		}
-		const weekPath = join(getPlanDataRoot(), "weeks", `${rawWeek}.json`);
-		const week =
-			(await readJsonFile<WeekPlanRecord>(weekPath)) ??
-			emptyWeekRecord(rawWeek);
+		const week = await readWeekWithCarry(rawWeek);
 		const { dates } = getWeekBounds(rawWeek);
 		const daysDir = join(getPlanDataRoot(), "days");
 		const weekdays = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 		const dailySummaries = await Promise.all(
 			dates.map(async (date, idx) => {
 				const rec =
-					(await readJsonFile<DayPlanRecord>(
-						join(daysDir, `${date}.json`),
-					)) ?? emptyDayRecord(date);
+					(await readJsonFile<DayPlanRecord>(join(daysDir, `${date}.json`))) ??
+					emptyDayRecord(date);
 				const items = rec.items ?? [];
 				const active = items.filter((it) => it.status !== "dropped");
 				return {
@@ -539,8 +648,7 @@ export async function GET(req: NextRequest) {
 					weekday: weekdays[idx] ?? "",
 					total: active.length,
 					done: active.filter((it) => it.status === "done").length,
-					inProgress: active.filter((it) => it.status === "in_progress")
-						.length,
+					inProgress: active.filter((it) => it.status === "in_progress").length,
 					todo: active.filter((it) => it.status === "todo").length,
 					reviewNote: rec.reviewNote ?? "",
 					items: active,
@@ -567,11 +675,31 @@ export async function GET(req: NextRequest) {
 	const day =
 		(await readJsonFile<DayPlanRecord>(dayPath)) ?? emptyDayRecord(rawDate);
 	const carryOver = await findCarryOverItems(rawDate);
+	const weekKey = getIsoWeekKey(rawDate);
+	const projects = (await readWeekWithCarry(weekKey)).items.filter(
+		(item) => item.status !== "dropped",
+	);
+	const dayItems = day.items.filter((item) => item.status !== "dropped");
+	const activity = planDayActivity(
+		[...dayItems, ...projects],
+		await readActivity(rawDate),
+	);
+	const previous = await readPreviousDays(rawDate);
 	return NextResponse.json({
 		day,
 		carryOver,
 		today: todayBeijing(),
-		weekKey: getIsoWeekKey(rawDate),
+		weekKey,
+		projects,
+		activity,
+		reviewDraft: reviewDraft(dayItems, projects, activity),
+		longRunning: dayItems
+			.filter(
+				(item) =>
+					isOpenItem(item) &&
+					1 + daysOnPlan(item.title, previous) >= LONG_RUNNING_DAYS,
+			)
+			.map((item) => item.id),
 	});
 }
 
@@ -599,11 +727,7 @@ export async function PUT(req: NextRequest) {
 			...body.month,
 			updatedAt: nowIso,
 		};
-		const monthPath = join(
-			getPlanDataRoot(),
-			"months",
-			`${saved.month}.json`,
-		);
+		const monthPath = join(getPlanDataRoot(), "months", `${saved.month}.json`);
 		await writeJsonAtomic(monthPath, saved);
 		return NextResponse.json({ ok: true, month: saved });
 	}
@@ -619,11 +743,7 @@ export async function PUT(req: NextRequest) {
 			...body.week,
 			updatedAt: nowIso,
 		};
-		const weekPath = join(
-			getPlanDataRoot(),
-			"weeks",
-			`${saved.weekKey}.json`,
-		);
+		const weekPath = join(getPlanDataRoot(), "weeks", `${saved.weekKey}.json`);
 		await writeJsonAtomic(weekPath, saved);
 		return NextResponse.json({ ok: true, week: saved });
 	}
@@ -636,7 +756,10 @@ export async function PUT(req: NextRequest) {
 		updatedAt: nowIso,
 	};
 	const dayPath = join(getPlanDataRoot(), "days", `${saved.date}.json`);
+	const before = await readJsonFile<DayPlanRecord>(dayPath);
 	await writeJsonAtomic(dayPath, saved);
+	if ((before?.reviewNote ?? "") !== (saved.reviewNote ?? ""))
+		await writeReviewLog(saved.date, saved.reviewNote ?? "");
 	return NextResponse.json({ ok: true, day: saved });
 }
 
@@ -665,6 +788,10 @@ export async function POST(req: NextRequest) {
 		};
 		ruleId?: string;
 		removeFuture?: boolean;
+		itemIds?: string[];
+		done?: string[];
+		learned?: string;
+		next?: string;
 	} | null;
 
 	if (!body?.action) {
@@ -833,7 +960,10 @@ export async function POST(req: NextRequest) {
 			DayPlanRecord | WeekPlanRecord | MonthPlanRecord
 		>(filePath);
 		if (!record) {
-			return NextResponse.json({ error: "Plan record not found" }, { status: 404 });
+			return NextResponse.json(
+				{ error: "Plan record not found" },
+				{ status: 404 },
+			);
 		}
 
 		let found = false;
@@ -862,7 +992,10 @@ export async function POST(req: NextRequest) {
 			};
 		});
 		if (!found) {
-			return NextResponse.json({ error: "Plan item not found" }, { status: 404 });
+			return NextResponse.json(
+				{ error: "Plan item not found" },
+				{ status: 404 },
+			);
 		}
 		const saved = {
 			...record,
@@ -871,6 +1004,119 @@ export async function POST(req: NextRequest) {
 		};
 		await writeJsonAtomic(filePath, saved);
 		return NextResponse.json({ ok: true, record: saved });
+	}
+
+	if (
+		body.action === "carry-over" ||
+		body.action === "promote-to-week" ||
+		body.action === "pick-today" ||
+		body.action === "write-review"
+	) {
+		const date =
+			body.date && isValidDateKey(body.date) ? body.date : todayBeijing();
+		const day =
+			(await readJsonFile<DayPlanRecord>(dayPathOf(date))) ??
+			emptyDayRecord(date);
+		const weekKey = getIsoWeekKey(date);
+		const week = await readWeekWithCarry(weekKey);
+		const nowIso = new Date().toISOString();
+		const save = async (
+			nextDay: DayPlanRecord,
+			nextWeek: WeekPlanRecord | null,
+		) => {
+			const savedDay = { ...nextDay, updatedAt: nowIso };
+			await writeJsonAtomic(dayPathOf(date), savedDay);
+			if (nextWeek) await writeJsonAtomic(weekPathOf(weekKey), nextWeek);
+			return NextResponse.json({
+				ok: true,
+				day: savedDay,
+				projects: (nextWeek ?? week).items.filter(
+					(item) => item.status !== "dropped",
+				),
+			});
+		};
+
+		if (body.action === "write-review") {
+			const reviewNote = formatReview({
+				done: body.done ?? [],
+				learned: body.learned,
+				next: body.next,
+			});
+			const response = await save({ ...day, reviewNote }, null);
+			await writeReviewLog(date, reviewNote);
+			return response;
+		}
+
+		if (body.action === "pick-today") {
+			const goal = week.items.find((item) => item.id === body.itemId);
+			if (!goal) {
+				return NextResponse.json({ error: "Unknown goal" }, { status: 404 });
+			}
+			if (
+				day.items.some(
+					(item) =>
+						item.status !== "dropped" && sameTitle(item.title, goal.title),
+				)
+			) {
+				return save(day, null);
+			}
+			const workspaces = goal.workspaces ?? [];
+			return save(
+				{
+					...day,
+					items: [
+						...day.items,
+						{
+							id: newId("pick"),
+							priority: goal.priority,
+							title: goal.title,
+							status: "todo",
+							subtasks: [],
+							workspaces,
+							groups: goal.groups,
+							workspaceId: goal.workspaceId ?? workspaces[0]?.id ?? null,
+							workspaceName: goal.workspaceName ?? workspaces[0]?.name ?? null,
+							projectName: goal.projectName ?? null,
+							source: "本周核心目标",
+						},
+					],
+				},
+				null,
+			);
+		}
+
+		if (body.action === "promote-to-week") {
+			const ids = new Set(body.itemIds ?? []);
+			return save(
+				{ ...day, items: day.items.filter((item) => !ids.has(item.id)) },
+				withWeekGoals(
+					week,
+					day.items.filter((item) => ids.has(item.id)),
+				),
+			);
+		}
+
+		const carry = await findCarryOverItems(date);
+		const previous = await readPreviousDays(date);
+		const projectsToAdd = carry.items.filter(
+			(item) => daysOnPlan(item.title, previous) >= LONG_RUNNING_DAYS,
+		);
+		const steps = carry.items
+			.filter(
+				(item) =>
+					!projectsToAdd.includes(item) &&
+					!day.items.some((existing) => sameTitle(existing.title, item.title)),
+			)
+			.map((item) => ({
+				...item,
+				id: newId("carry"),
+				status: item.status === "in_progress" ? item.status : ("todo" as const),
+				source: item.source ?? `顺延自 ${carry.fromDate}`,
+			}));
+		return save(
+			{ ...day, items: [...day.items, ...steps] },
+			projectsToAdd.length > 0 ? withWeekGoals(week, projectsToAdd) : null,
+		);
 	}
 
 	if (body.action === "carry-to-next-day") {
@@ -960,10 +1206,7 @@ export async function POST(req: NextRequest) {
 		if (body.view === "week") {
 			const weekKey = body.weekKey || getIsoWeekKey(todayBeijing());
 			if (!isValidWeekKey(weekKey)) {
-				return NextResponse.json(
-					{ error: "Invalid weekKey" },
-					{ status: 400 },
-				);
+				return NextResponse.json({ error: "Invalid weekKey" }, { status: 400 });
 			}
 			const weekPath = join(getPlanDataRoot(), "weeks", `${weekKey}.json`);
 			const week =

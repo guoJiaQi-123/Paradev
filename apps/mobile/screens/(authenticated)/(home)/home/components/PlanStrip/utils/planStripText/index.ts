@@ -1,0 +1,1 @@
+export { planStripText } from "./planStripText";

@@ -5,6 +5,7 @@ import { createApp } from "./app";
 import { getSupervisor, startDaemonBootstrap } from "./daemon";
 import { env } from "./env";
 import { installConsoleTimestamps } from "./log-timestamps";
+import { startPlanPush } from "./plan-push";
 import {
 	ConfigFileSessionTokenSource,
 	JwtApiAuthProvider,
@@ -184,6 +185,8 @@ async function main(): Promise<void> {
 
 		startTerminalReaper(db);
 		startVitalsLog();
+		if (env.SUPERSET_HOST_RUN_MODE !== "sandbox")
+			startPlanPush(env.SUPERSET_API_URL);
 		// A cloud workspace created with an agent starts it now: the pty daemon
 		// and event bus are up, and a person opening the workspace sees the
 		// agent's terminal the way they would on their own machine.

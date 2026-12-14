@@ -93,6 +93,35 @@ export interface DayPlanRecord {
 	updatedAt: string;
 }
 
+export interface PlanSessionLine {
+	workspace: string;
+	title: string;
+	turns: number;
+	running: boolean;
+}
+
+/** What the API adds to a day from the host's activity record and the week's goals. */
+export interface DayPlanInsights {
+	projects: PlanItem[];
+	activity: {
+		goals: Record<string, PlanSessionLine[]>;
+		unplanned: {
+			workspaceId: string;
+			name: string;
+			sessions: PlanSessionLine[];
+		}[];
+	};
+	reviewDraft: string[];
+	longRunning: string[];
+}
+
+export const EMPTY_INSIGHTS: DayPlanInsights = {
+	projects: [],
+	activity: { goals: {}, unplanned: [] },
+	reviewDraft: [],
+	longRunning: [],
+};
+
 export interface WeekPlanRecord {
 	weekKey: string;
 	startDate: string;
@@ -136,7 +165,15 @@ export interface MonthDaySummary {
 	unplannedCount: number;
 }
 
-export const WEEKDAYS_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+export const WEEKDAYS_ZH = [
+	"周日",
+	"周一",
+	"周二",
+	"周三",
+	"周四",
+	"周五",
+	"周六",
+];
 export const WEEKDAYS_MON_FIRST = [
 	"周一",
 	"周二",

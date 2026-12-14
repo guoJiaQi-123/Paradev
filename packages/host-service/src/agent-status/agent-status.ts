@@ -51,6 +51,24 @@ function write() {
 	}
 }
 
+export function workspaceName(
+	ctx: HostServiceContext,
+	workspaceId: string,
+): string {
+	let name = names.get(workspaceId);
+	if (name === undefined) {
+		const row = ctx.db.query.workspaces
+			.findFirst({
+				where: eq(workspaces.id, workspaceId),
+				columns: { name: true, branch: true },
+			})
+			.sync();
+		name = row?.name || row?.branch || "未命名工作区";
+		names.set(workspaceId, name);
+	}
+	return name;
+}
+
 export function trackAgentStatus(
 	ctx: HostServiceContext,
 	event: {
@@ -62,17 +80,7 @@ export function trackAgentStatus(
 ): void {
 	const state = STATE[event.eventType];
 	if (!state) return;
-	let workspace = names.get(event.workspaceId);
-	if (workspace === undefined) {
-		const row = ctx.db.query.workspaces
-			.findFirst({
-				where: eq(workspaces.id, event.workspaceId),
-				columns: { name: true, branch: true },
-			})
-			.sync();
-		workspace = row?.name || row?.branch || "未命名工作区";
-		names.set(event.workspaceId, workspace);
-	}
+	const workspace = workspaceName(ctx, event.workspaceId);
 	const before = sessions.get(event.terminalId);
 	sessions.set(event.terminalId, {
 		workspaceId: event.workspaceId,

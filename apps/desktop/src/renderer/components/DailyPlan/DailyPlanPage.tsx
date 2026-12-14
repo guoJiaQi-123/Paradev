@@ -47,24 +47,27 @@ import {
 import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
 import { useNotificationStore } from "renderer/stores/notifications";
 import { EditableSubtaskTitle } from "./EditableSubtaskTitle";
+import { GoalActivity } from "./GoalActivity";
 import { MonthCalendarView } from "./MonthCalendarView";
 import {
 	type DailySummary,
+	type DayPlanInsights,
 	type DayPlanRecord,
+	EMPTY_INSIGHTS,
 	formatDayLabel,
 	formatMonthLabel,
 	getIsoWeekKey,
 	getItemWorkspaces,
-	makeId,
 	type MonthDaySummary,
 	type MonthPlanRecord,
+	makeId,
 	nextStatus,
-	PRIORITY_META,
 	type PlanGroupLink,
 	type PlanItem,
 	type PlanItemStatus,
 	type PlanPriority,
 	type PlanViewMode,
+	PRIORITY_META,
 	type RecurringFrequency,
 	type RecurringRule,
 	shiftDate,
@@ -76,6 +79,7 @@ import {
 	withItemWorkspaces,
 } from "./types";
 import { WeekBoardView } from "./WeekBoardView";
+import { WeekGoalPicker } from "./WeekGoalPicker";
 
 interface SyncConflictState {
 	col: "plan" | "review";
@@ -132,6 +136,7 @@ export function DailyPlanPage() {
 		items: PlanItem[];
 	}>({ fromDate: null, items: [] });
 
+	const [insights, setInsights] = useState<DayPlanInsights>(EMPTY_INSIGHTS);
 	const [weekPlan, setWeekPlan] = useState<WeekPlanRecord | null>(null);
 	const [dailySummaries, setDailySummaries] = useState<DailySummary[]>([]);
 
@@ -187,16 +192,24 @@ export function DailyPlanPage() {
 		setError(null);
 		try {
 			const res = await fetch(
-				apiUrl(`/api/daily-plan?view=day&date=${encodeURIComponent(targetDate)}`),
+				apiUrl(
+					`/api/daily-plan?view=day&date=${encodeURIComponent(targetDate)}`,
+				),
 			);
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			const data = (await res.json()) as {
 				day: DayPlanRecord;
 				carryOver: { fromDate: string | null; items: PlanItem[] };
 				weekKey: string;
-			};
+			} & Partial<DayPlanInsights>;
 			setDayPlan(data.day);
 			setCarryOver(data.carryOver ?? { fromDate: null, items: [] });
+			setInsights({
+				projects: data.projects ?? [],
+				activity: data.activity ?? EMPTY_INSIGHTS.activity,
+				reviewDraft: data.reviewDraft ?? [],
+				longRunning: data.longRunning ?? [],
+			});
 		} catch (err) {
 			setError(err instanceof Error ? err.message : "加载日计划失败");
 		} finally {
@@ -435,7 +448,16 @@ export function DailyPlanPage() {
 				setCreatingRec(false);
 			}
 		},
-		[date, weekKey, monthKey, view, fetchRecurring, fetchDay, fetchWeek, fetchMonth],
+		[
+			date,
+			weekKey,
+			monthKey,
+			view,
+			fetchRecurring,
+			fetchDay,
+			fetchWeek,
+			fetchMonth,
+		],
 	);
 
 	const handleDeleteRecurring = useCallback(
@@ -472,7 +494,16 @@ export function DailyPlanPage() {
 				);
 			}
 		},
-		[date, weekKey, monthKey, view, fetchRecurring, fetchDay, fetchWeek, fetchMonth],
+		[
+			date,
+			weekKey,
+			monthKey,
+			view,
+			fetchRecurring,
+			fetchDay,
+			fetchWeek,
+			fetchMonth,
+		],
 	);
 
 	const handleCarryItemToNextDay = useCallback(
@@ -523,7 +554,9 @@ export function DailyPlanPage() {
 				if (result.alreadyExists) {
 					toast.info(`该目标已在 ${toDate.slice(5)} 的计划中`);
 				} else {
-					toast.success(`已平移到明天（${toDate.slice(5)}），保留子目标与工作区关联`);
+					toast.success(
+						`已平移到明天（${toDate.slice(5)}），保留子目标与工作区关联`,
+					);
 				}
 			} catch (err) {
 				toast.error(
@@ -534,31 +567,48 @@ export function DailyPlanPage() {
 		[view],
 	);
 
+	const postDayAction = async (
+		body: Record<string, unknown>,
+		success: string,
+	) => {
+		if (!dayPlan) return;
+		try {
+			const res = await fetch(apiUrl("/api/daily-plan"), {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ ...body, date: dayPlan.date }),
+			});
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			await fetchDay(dayPlan.date);
+			toast.success(success);
+		} catch (err) {
+			toast.error(
+				err instanceof Error ? `没有保存：${err.message}` : "没有保存",
+			);
+		}
+	};
+
 	const handleCarryOver = () => {
 		if (!dayPlan || carryOver.items.length === 0) return;
-		const existingTitles = new Set(
-			dayPlan.items.map((it) => it.title.trim().toLowerCase()),
+		void postDayAction(
+			{ action: "carry-over" },
+			"已顺延；连着 3 天以上的收进了本周核心目标",
 		);
-		const toAdd: PlanItem[] = [];
-		for (const item of carryOver.items) {
-			if (existingTitles.has(item.title.trim().toLowerCase())) continue;
-			toAdd.push({
-				...item,
-				id: makeId("carry"),
-				status: item.status === "in_progress" ? "in_progress" : "todo",
-				source: item.source ?? `顺延自 ${carryOver.fromDate}`,
-			});
-		}
-		if (toAdd.length === 0) {
-			toast.info("昨日未完成项已在今日列表中");
-			return;
-		}
-		persistDay({ ...dayPlan, items: [...dayPlan.items, ...toAdd] }, true);
-		toast.success(`已顺延 ${toAdd.length} 条未完成目标到今天`);
 	};
 
 	const handleGenerateDayReview = () => {
 		if (!dayPlan) return;
+		if (insights.reviewDraft.length > 0) {
+			persistDay(
+				{
+					...dayPlan,
+					reviewNote: `**做了什么**\n${insights.reviewDraft.join("\n")}`,
+				},
+				true,
+			);
+			toast.success("已按今天的会话写好「做了什么」，补一句学到了或下次改进");
+			return;
+		}
 		const lines: string[] = [];
 		const icon = (s: PlanItemStatus) =>
 			s === "done" ? "✅" : s === "in_progress" ? "⏳" : "❓";
@@ -1109,7 +1159,9 @@ export function DailyPlanPage() {
 										meta.badgeClass,
 									)}
 								>
-									<span className={cn("size-1.5 rounded-full", meta.dotClass)} />
+									<span
+										className={cn("size-1.5 rounded-full", meta.dotClass)}
+									/>
 									{meta.label}
 								</span>
 								<span className="font-mono text-[11px] text-muted-foreground">
@@ -1200,7 +1252,9 @@ export function DailyPlanPage() {
 											<div
 												key={item.id}
 												draggable={
-													!isEditing && !isAddingSub && editingSubForId !== item.id
+													!isEditing &&
+													!isAddingSub &&
+													editingSubForId !== item.id
 												}
 												onDragStart={(e) => {
 													setDraggingItemId(item.id);
@@ -1217,8 +1271,7 @@ export function DailyPlanPage() {
 													}
 													e.preventDefault();
 													e.dataTransfer.dropEffect = "move";
-													const rect =
-														e.currentTarget.getBoundingClientRect();
+													const rect = e.currentTarget.getBoundingClientRect();
 													const position: "before" | "after" =
 														e.clientY < rect.top + rect.height / 2
 															? "before"
@@ -1407,6 +1460,15 @@ export function DailyPlanPage() {
 																		{item.notes}
 																	</div>
 																)}
+																{target.view === "day" &&
+																	insights.activity.goals[item.id] && (
+																		<GoalActivity
+																			sessions={
+																				insights.activity.goals[item.id] ?? []
+																			}
+																			isToday={target.key === todayBeijing()}
+																		/>
+																	)}
 															</div>
 														)}
 
@@ -1463,8 +1525,12 @@ export function DailyPlanPage() {
 																						x.id === item.id
 																							? {
 																									...x,
-																									subtasks: (x.subtasks ?? []).map((s) =>
-																										s.id === sub.id ? { ...s, title } : s,
+																									subtasks: (
+																										x.subtasks ?? []
+																									).map((s) =>
+																										s.id === sub.id
+																											? { ...s, title }
+																											: s,
 																									),
 																								}
 																							: x,
@@ -2257,9 +2323,7 @@ export function DailyPlanPage() {
 						<select
 							aria-label="重复频率"
 							value={recFreq}
-							onChange={(e) =>
-								setRecFreq(e.target.value as RecurringFrequency)
-							}
+							onChange={(e) => setRecFreq(e.target.value as RecurringFrequency)}
 							className="rounded-md border border-border/60 bg-background px-2 py-1 text-xs text-foreground"
 						>
 							<option value="daily">每天</option>
@@ -2444,8 +2508,8 @@ export function DailyPlanPage() {
 						{uncarriedCount > 0 && (
 							<div className="flex items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-500/8 px-3.5 py-2.5 text-xs">
 								<span className="text-foreground/90">
-									上一工作日（{carryOver.fromDate}）有{" "}
-									<b>{uncarriedCount}</b> 条未完成或明日待办
+									上一工作日（{carryOver.fromDate}）有 <b>{uncarriedCount}</b>{" "}
+									条未完成或明日待办
 								</span>
 								<button
 									type="button"
@@ -2456,6 +2520,47 @@ export function DailyPlanPage() {
 									<ArrowRight className="size-3" />
 								</button>
 							</div>
+						)}
+
+						{dayPlan.date === todayBeijing() &&
+							insights.longRunning.length > 0 && (
+								<div className="flex items-center justify-between gap-3 rounded-lg border border-sky-500/30 bg-sky-500/8 px-3.5 py-2.5 text-xs">
+									<span className="text-foreground/90">
+										<b>{insights.longRunning.length}</b> 个目标已经连着排了 3
+										天以上，更像要做几周的项目。收进本周核心目标，今天只挑 3
+										个推进？
+									</span>
+									<button
+										type="button"
+										onClick={() =>
+											void postDayAction(
+												{
+													action: "promote-to-week",
+													itemIds: insights.longRunning,
+												},
+												"已收进本周核心目标",
+											)
+										}
+										className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-500/20 px-2.5 py-1 font-medium text-sky-300 transition-colors hover:bg-sky-500/30"
+									>
+										<span>收进本周</span>
+										<ArrowRight className="size-3" />
+									</button>
+								</div>
+							)}
+
+						{dayPlan.date === todayBeijing() && (
+							<WeekGoalPicker
+								projects={insights.projects}
+								activity={insights.activity.goals}
+								todayItems={dayPlan.items}
+								onPick={(project) =>
+									void postDayAction(
+										{ action: "pick-today", itemId: project.id },
+										`「${project.title}」加到了今天`,
+									)
+								}
+							/>
 						)}
 
 						{renderGoalList(

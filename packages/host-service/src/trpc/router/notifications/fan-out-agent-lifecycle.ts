@@ -4,6 +4,7 @@ import { trackAgentStatus } from "../../../agent-status/agent-status";
 import { workspaces } from "../../../db/schema";
 import type { AgentLifecycleEventType } from "../../../events";
 import { notifyAgentLifecycle } from "../../../feishu-notify/feishu-notify";
+import { trackPlanActivity } from "../../../plan-activity";
 import type { HostServiceContext } from "../../../types";
 import { touchLocalWorkspaceActivity } from "../../../workspaces/local-workspace-store";
 import { continueWorkspaceNaming } from "../workspace-creation/utils/workspace-naming-job";
@@ -57,6 +58,7 @@ export function fanOutAgentLifecycle(
 	try {
 		notifyAgentLifecycle(ctx, event);
 		trackAgentStatus(ctx, event);
+		trackPlanActivity(ctx, event);
 	} catch (err) {
 		console.warn("[agent-lifecycle] feishu notify / status failed:", err);
 	}
