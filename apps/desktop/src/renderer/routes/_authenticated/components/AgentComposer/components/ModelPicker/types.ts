@@ -1,6 +1,8 @@
 import type { CatalogModel } from "@superset/shared/agent-models";
 export type AgentChoice = {
 	presetId: string;
+	/** The preset slug the model display settings are keyed by, when `presetId` is an agent config id. */
+	displayPresetId?: string;
 	iconId?: string;
 	label: string;
 	models: CatalogModel[];

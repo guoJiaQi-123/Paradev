@@ -15,6 +15,7 @@ import { startableCloudEnvironments } from "@superset/shared/cloud-environments"
 import { FEATURE_FLAGS } from "@superset/shared/constants";
 import { CLOUD_HOST_ID } from "@superset/shared/host-routing";
 import { hostLaunchesChatWithEffort } from "@superset/shared/host-version";
+import { displayModels } from "@superset/shared/model-display";
 import { tagFolderScope } from "@superset/shared/workspace-tags";
 import { Button } from "@superset/ui/button";
 import { isEnterSubmit } from "@superset/ui/lib/keyboard";
@@ -37,6 +38,7 @@ import { useAgentEffortPreference } from "renderer/hooks/useAgentEffortPreferenc
 import { useAgentLaunchPreferences } from "renderer/hooks/useAgentLaunchPreferences";
 import { useAgentModePreference } from "renderer/hooks/useAgentModePreference";
 import { useCloudAgentChoices } from "renderer/hooks/useCloudAgentChoices";
+import { useModelDisplay } from "renderer/hooks/useModelDisplay";
 import { useParadevShell } from "renderer/hooks/useParadevShell";
 import { useRelayUrl } from "renderer/hooks/useRelayUrl";
 import { useSelectedHostProjectIds } from "renderer/hooks/useSelectedHostProjectIds";
@@ -789,6 +791,7 @@ export function NewWorkspaceScreen({
 			defaultOptionId: AGENT_DEFAULT_OPTION_ID,
 			agents: agentConfigs.map((agent) => ({
 				presetId: agent.id,
+				displayPresetId: agent.presetId,
 				iconId: agent.iconId ?? agent.presetId,
 				label: agent.label,
 				loading: catalogs[agent.id]?.loading,
@@ -1037,18 +1040,21 @@ export function NewWorkspaceScreen({
 				agentConfigs.some((agent) => agent.id === choice.agentId),
 			);
 	const isBattle = battleChoices.length >= 2;
+	const modelDisplay = useModelDisplay();
 	const battleModelsOf = useCallback(
 		(agentId: string) => {
 			const agent = agentConfigs.find((candidate) => candidate.id === agentId);
-			return (
+			return displayModels(
+				modelDisplay,
+				agent?.presetId,
 				catalogs[agentId]?.models ??
-				(agent
-					? getAgentModelSupport(launchPresetIdOf(agent))?.models
-					: null) ??
-				[]
+					(agent
+						? getAgentModelSupport(launchPresetIdOf(agent))?.models
+						: null) ??
+					[],
 			);
 		},
-		[agentConfigs, catalogs],
+		[agentConfigs, catalogs, modelDisplay],
 	);
 	const battlePicker = !isCloudHost && agentConfigs.length > 0 && (
 		<BattlePicker

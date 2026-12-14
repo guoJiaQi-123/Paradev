@@ -72,14 +72,16 @@ export function ModelPicker({
 	const isDark = useIsDarkTheme();
 	// Settings → Agents → 模型显示: hidden models out, aliases on.
 	const display = useModelDisplay();
+	const rawCurrentAgent = rawAgentSwitcher?.agents.find(
+		(agent) => agent.presetId === rawAgentSwitcher.currentPresetId,
+	);
+	const displayPresetId =
+		presetId ??
+		rawCurrentAgent?.displayPresetId ??
+		rawAgentSwitcher?.currentPresetId;
 	const configOptions = useMemo(
-		() =>
-			displayConfigOptions(
-				display,
-				presetId ?? rawAgentSwitcher?.currentPresetId,
-				rawConfigOptions,
-			),
-		[display, presetId, rawAgentSwitcher?.currentPresetId, rawConfigOptions],
+		() => displayConfigOptions(display, displayPresetId, rawConfigOptions),
+		[display, displayPresetId, rawConfigOptions],
 	);
 	const agentSwitcher = useMemo(
 		() =>
@@ -87,7 +89,11 @@ export function ModelPicker({
 				...rawAgentSwitcher,
 				agents: rawAgentSwitcher.agents.map((agent) => ({
 					...agent,
-					models: displayModels(display, agent.presetId, agent.models),
+					models: displayModels(
+						display,
+						agent.displayPresetId ?? agent.presetId,
+						agent.models,
+					),
 				})),
 			},
 		[display, rawAgentSwitcher],
