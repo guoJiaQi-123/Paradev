@@ -1,0 +1,1 @@
+export { OpenSlots } from "./OpenSlots";
