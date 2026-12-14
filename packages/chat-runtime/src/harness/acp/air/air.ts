@@ -36,6 +36,27 @@ export const airAsyncTaskSpawnedSchema = z.looseObject({
 /** An async task of this type is a turn the agent started on its own, without a prompt. */
 export const AIR_AUTONOMOUS_TURN_TASK_TYPE = "turn";
 
+export const AIR_GOAL_METHOD = "_session/goal";
+
+const goalMetaSchema = z.looseObject({
+	_meta: z.looseObject({
+		jetbrains: z.looseObject({
+			air: z.looseObject({
+				goal: z.looseObject({ status: z.string() }).nullable().optional(),
+			}),
+		}),
+	}),
+});
+
+/**
+ * codex-acp's `/goal`: whether the agent keeps working on its goal after a
+ * turn ends, or `undefined` when the update does not say.
+ */
+export function airGoalActive(update: unknown): boolean | undefined {
+	const goal = goalMetaSchema.safeParse(update).data?._meta.jetbrains.air.goal;
+	return goal === undefined ? undefined : goal?.status === "active";
+}
+
 export const airAsyncTaskProgressSchema = z.looseObject({
 	asyncTaskId: z.string().min(1),
 	summary: z.string().nullable().optional(),

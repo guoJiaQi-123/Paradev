@@ -498,6 +498,8 @@ class FakeAcpAgent {
 				this.respond(frame.id as number, { messageId });
 			} else if (frame.method === "_session/async_task/stop") {
 				this.respond(frame.id as number, { stopped: true });
+			} else if (frame.method === "_session/goal") {
+				this.respond(frame.id as number, {});
 			} else if (frame.method === "_sh.superset/subagent/background") {
 				if (this.refuseBackground) {
 					this.deliver({
@@ -3796,6 +3798,65 @@ describe("AcpAdapter on protocol v2", () => {
 		expect(lists).toEqual([["bun run dev"], []]);
 
 		await adapter.dispose();
+	});
+
+	describe("codex /goal", () => {
+		const goal = (status: string) => ({
+			sessionUpdate: "session_info_update",
+			_meta: { jetbrains: { air: { version: 1, goal: { status } } } },
+		});
+
+		async function goalTurn() {
+			const agent = new FakeAcpAgent();
+			agent.protocolVersion = 1;
+			agent.holdPrompts = true;
+			const started = startAdapter(agent);
+			await flush();
+			started.adapter.prompt([{ type: "text", text: "/goal ship it" }]);
+			await flush();
+			agent.notify("sess-1", goal("active"));
+			agent.releasePrompts("end_turn");
+			await flush();
+			return { agent, ...started };
+		}
+
+		const statuses = (events: AdapterEvent[]) => ({
+			turns: events.flatMap((e) => (e.kind === "turn" ? [e.turn.status] : [])),
+			session: events
+				.flatMap((e) => (e.kind === "session" ? [e.session.status] : []))
+				.filter(Boolean)
+				.at(-1),
+		});
+
+		it("keeps the turn running until the goal ends", async () => {
+			const { agent, adapter, events } = await goalTurn();
+			expect(statuses(events)).toEqual({
+				turns: ["running"],
+				session: "running",
+			});
+
+			agent.notify("sess-1", goal("complete"));
+			await flush();
+			expect(statuses(events)).toEqual({
+				turns: ["running", "completed"],
+				session: "idle",
+			});
+			await adapter.dispose();
+		});
+
+		it("pauses the goal when the user stops it", async () => {
+			const { agent, adapter, events } = await goalTurn();
+			adapter.cancelTurn();
+			await flush();
+			expect(agent.sent.map((frame) => frame.method)).toContain(
+				"session/cancel",
+			);
+			expect(
+				agent.sent.find((frame) => frame.method === "_session/goal")?.params,
+			).toEqual({ sessionId: "sess-1", action: "pause" });
+			expect(statuses(events).turns.at(-1)).toBe("interrupted");
+			await adapter.dispose();
+		});
 	});
 
 	it("reopens the latest turn for a turn the agent starts on its own", async () => {

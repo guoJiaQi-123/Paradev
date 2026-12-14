@@ -43,10 +43,12 @@ import {
 	AIR_ASYNC_TASK_STOP_METHOD,
 	AIR_AUTONOMOUS_TURN_TASK_TYPE,
 	AIR_CLIENT_META,
+	AIR_GOAL_METHOD,
 	airAsyncTaskProgressSchema,
 	airAsyncTaskSpawnedSchema,
 	airAsyncTaskStateSchema,
 	airForkPointMeta,
+	airGoalActive,
 	airPermissionReason,
 	airSubagentSpawnedSchema,
 	airSubagentStateSchema,
@@ -502,6 +504,9 @@ export class AcpAdapter implements HarnessAdapter {
 	private readonly autonomousTurns = new Map<string, string>();
 	private lastBackgroundEndMs = Number.NEGATIVE_INFINITY;
 	private awaitingBackground = false;
+	private goalActive = false;
+	/** A prompt's turn kept running while the agent works on its goal. */
+	private goalTurn: { id: string; usage?: AcpPromptUsage } | null = null;
 	/** The v2 config option that stands in for v1's session mode, once seen. */
 	private modeConfigId: string | null = null;
 	private modeId: string | undefined;
@@ -681,6 +686,10 @@ export class AcpAdapter implements HarnessAdapter {
 			return;
 		}
 		const turnId = this.currentTurn.id;
+		if (this.goalTurn?.id === turnId) {
+			this.stopGoal();
+			return;
+		}
 		const autonomousTask = [...this.autonomousTurns].find(
 			([, id]) => id === turnId,
 		)?.[0];
@@ -689,6 +698,36 @@ export class AcpAdapter implements HarnessAdapter {
 		if (this.cancelPendingApprovals(turnId)) {
 			this.emitSession({ status: this.statusAfterApprovals() });
 		}
+	}
+
+	private trackGoal(active: boolean): void {
+		this.goalActive = active;
+		const held = this.goalTurn;
+		if (active || !held) return;
+		this.goalTurn = null;
+		if (
+			this.currentTurn?.id === held.id &&
+			this.currentTurn.status === "running"
+		)
+			this.finishTurn(held.id, "end_turn", held.usage);
+	}
+
+	/** Pauses the goal first, or the agent starts its next turn on it. */
+	private stopGoal(): void {
+		const held = this.goalTurn;
+		const client = this.client;
+		const sessionId = this.sessionId;
+		if (!held || !client || !sessionId) return;
+		this.goalTurn = null;
+		void client
+			.request(
+				AIR_GOAL_METHOD,
+				{ sessionId, action: "pause" },
+				this.requestTimeoutMs(),
+			)
+			.catch(() => null);
+		client.notify("session/cancel", { sessionId });
+		this.finishTurn(held.id, "cancelled", held.usage);
 	}
 
 	/** `session/cancel` would also stop the session's background workflows. */
@@ -1377,6 +1416,10 @@ export class AcpAdapter implements HarnessAdapter {
 				return;
 			}
 			if (this.v2Turn?.id === turnId) this.v2Turn = null;
+			if (this.goalActive && parsed?.stopReason === "end_turn") {
+				this.goalTurn = { id: turnId, usage: parsed.usage };
+				return;
+			}
 			this.finishTurn(turnId, parsed?.stopReason, parsed?.usage);
 		} catch (error) {
 			this.endCompactions();
@@ -1565,6 +1608,8 @@ export class AcpAdapter implements HarnessAdapter {
 				const info = acpSessionInfoUpdateSchema.safeParse(outer.data.update);
 				if (info.success && info.data.title)
 					this.emitSession({ title: info.data.title });
+				const goalActive = airGoalActive(outer.data.update);
+				if (goalActive !== undefined) this.trackGoal(goalActive);
 				return;
 			}
 		}
