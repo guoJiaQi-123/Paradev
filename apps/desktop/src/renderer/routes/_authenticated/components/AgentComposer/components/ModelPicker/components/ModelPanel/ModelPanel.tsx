@@ -15,7 +15,13 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { LuCheck, LuLoaderCircle, LuSearch, LuStar } from "react-icons/lu";
+import {
+	LuCheck,
+	LuLoaderCircle,
+	LuSearch,
+	LuSettings,
+	LuStar,
+} from "react-icons/lu";
 import {
 	getPresetIcon,
 	useIsDarkTheme,
@@ -54,6 +60,7 @@ export function ModelPanel({
 	agentSwitcher,
 	model,
 	onLeave,
+	onOpenSettings,
 	onPick,
 	searchRef,
 }: {
@@ -61,6 +68,8 @@ export function ModelPanel({
 	model: SessionConfigOption | undefined;
 	/** Tab past the last agent tab (or Shift+Tab before the first) leaves the panel. */
 	onLeave?: (direction: 1 | -1) => void;
+	/** Opens the settings of the shown agent, or of the agents when none is shown. */
+	onOpenSettings?: (agentId: string | undefined) => void;
 	onPick: (modelId: string) => void;
 	searchRef: RefObject<HTMLInputElement | null>;
 }) {
@@ -117,6 +126,9 @@ export function ModelPanel({
 	const tabAgent = agentSwitcher?.agents.find(
 		(agent) => agent.presetId === tab,
 	);
+	const settingsAgent =
+		tabAgent ??
+		agentSwitcher?.agents.find((agent) => agent.presetId === currentPresetId);
 	const runtimeModels =
 		tab === currentPresetId && model && tabAgent?.runtimeModels;
 	const loadRef = useRef(tabAgent?.onLoad);
@@ -386,32 +398,50 @@ export function ModelPanel({
 					</OverflowFadeContainer>
 				</div>
 			) : null}
-			<label className="flex shrink-0 items-center gap-2 border-b px-2.5 text-muted-foreground">
-				<LuSearch className="size-3.5 shrink-0 text-muted-foreground/60" />
-				<input
-					aria-label={t({ message: "Search models" })}
-					className="h-8 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60"
-					onChange={(event) => setQuery(event.target.value)}
-					onKeyDown={(event) => {
-						if (event.key === "Escape" || event.key === "Tab") return;
-						event.stopPropagation();
-						if (event.key === "ArrowDown") {
-							event.preventDefault();
-							listRef.current
-								?.querySelector<HTMLElement>('[role="menuitem"]')
-								?.focus();
-						} else if (event.key === "Enter") {
-							event.preventDefault();
-							const first = orderedRows[0];
-							if (first) pickRow(first);
+			<div className="flex shrink-0 items-center border-b pr-1.5">
+				<label className="flex min-w-0 flex-1 items-center gap-2 px-2.5 text-muted-foreground">
+					<LuSearch className="size-3.5 shrink-0 text-muted-foreground/60" />
+					<input
+						aria-label={t({ message: "Search models" })}
+						className="h-8 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/60"
+						onChange={(event) => setQuery(event.target.value)}
+						onKeyDown={(event) => {
+							if (event.key === "Escape" || event.key === "Tab") return;
+							event.stopPropagation();
+							if (event.key === "ArrowDown") {
+								event.preventDefault();
+								listRef.current
+									?.querySelector<HTMLElement>('[role="menuitem"]')
+									?.focus();
+							} else if (event.key === "Enter") {
+								event.preventDefault();
+								const first = orderedRows[0];
+								if (first) pickRow(first);
+							}
+						}}
+						placeholder={t({ message: "Search models" })}
+						ref={searchRef}
+						type="text"
+						value={query}
+					/>
+				</label>
+				{onOpenSettings ? (
+					<button
+						aria-label="模型设置"
+						className="flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground/70 transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
+						onClick={() =>
+							onOpenSettings(
+								settingsAgent?.displayPresetId ?? settingsAgent?.presetId,
+							)
 						}
-					}}
-					placeholder={t({ message: "Search models" })}
-					ref={searchRef}
-					type="text"
-					value={query}
-				/>
-			</label>
+						tabIndex={-1}
+						title="模型设置：选择器里显示哪些模型、叫什么名字"
+						type="button"
+					>
+						<LuSettings className="size-3.5" />
+					</button>
+				) : null}
+			</div>
 			{providers.length > 1 ? (
 				<div className="flex flex-wrap gap-1 border-b p-1.5">
 					{["", ...providers].map((value) => (

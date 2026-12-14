@@ -15,6 +15,7 @@ import {
 	DropdownMenuTrigger,
 } from "@superset/ui/dropdown-menu";
 import { cn } from "@superset/ui/utils";
+import { useNavigate } from "@tanstack/react-router";
 import { Settings2 } from "lucide-react";
 import { type KeyboardEvent, useMemo, useRef } from "react";
 import { LuCheck, LuChevronDown, LuZap } from "react-icons/lu";
@@ -67,6 +68,7 @@ export function ModelPicker({
 	open,
 }: ModelPickerProps) {
 	const { t } = useLingui();
+	const navigate = useNavigate();
 	const searchRef = useRef<HTMLInputElement>(null);
 	const settingsRef = useRef<HTMLDivElement>(null);
 	const isDark = useIsDarkTheme();
@@ -271,6 +273,18 @@ export function ModelPicker({
 						}
 						model={model}
 						onLeave={settings.length > 0 ? leavePanel : undefined}
+						onOpenSettings={(agentId) => {
+							onOpenChange(false);
+							const id = agentId ?? displayPresetId;
+							if (id) {
+								void navigate({
+									to: "/settings/agents/$agentId",
+									params: { agentId: id },
+								});
+							} else {
+								void navigate({ to: "/settings/agents" });
+							}
+						}}
 						onPick={(modelId) => {
 							if (model) pick(model, modelId);
 						}}
