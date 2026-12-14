@@ -11,6 +11,8 @@ export type SessionSearchHit = Pick<
 > & {
 	/** The newest message that contains the query, cut around the match. */
 	snippet?: string;
+	/** The item id of the message the snippet comes from. */
+	itemId?: string;
 };
 
 export function likePattern(needle: string): string {
@@ -28,8 +30,8 @@ export function snippetAround(text: string, needle: string): string {
 /** Message texts that match `pattern`, newest first. */
 export function messageHitsSql(pattern: string): SQL {
 	return sql`
-		select session_id as sessionId, text from (
-			select session_id, ts, case json_extract(event_json, '$.item.kind')
+		select session_id as sessionId, item_id as itemId, text from (
+			select session_id, ts, json_extract(event_json, '$.item.id') as item_id, case json_extract(event_json, '$.item.kind')
 				when 'agent_message' then json_extract(event_json, '$.item.text')
 				else (
 					select group_concat(json_extract(value, '$.text'), ' ')
@@ -54,13 +56,18 @@ export function searchSessions(
 	const needle = query.trim();
 	if (!needle) return [];
 	const pattern = likePattern(needle);
-	const messages = db.all<{ sessionId: string; text: string }>(
-		messageHitsSql(pattern),
-	);
-	const snippets = new Map<string, string>();
-	for (const { sessionId, text } of messages) {
+	const messages = db.all<{
+		sessionId: string;
+		itemId: string | null;
+		text: string;
+	}>(messageHitsSql(pattern));
+	const snippets = new Map<string, { snippet: string; itemId?: string }>();
+	for (const { sessionId, itemId, text } of messages) {
 		if (!snippets.has(sessionId))
-			snippets.set(sessionId, snippetAround(text, needle));
+			snippets.set(sessionId, {
+				snippet: snippetAround(text, needle),
+				...(itemId ? { itemId } : {}),
+			});
 	}
 	const titled = db
 		.select()
@@ -87,7 +94,7 @@ export function searchSessions(
 		...titled,
 		...contentIds.flatMap((id) => contentRows.get(id) ?? []),
 	].map((row) => {
-		const snippet = snippets.get(row.sessionId);
+		const hit = snippets.get(row.sessionId);
 		return {
 			sessionId: row.sessionId,
 			scopeId: row.scopeId,
@@ -95,7 +102,7 @@ export function searchSessions(
 			title: row.title,
 			updatedAt: row.updatedAt,
 			closedAt: row.closedAt,
-			...(snippet ? { snippet } : {}),
+			...hit,
 		};
 	});
 }

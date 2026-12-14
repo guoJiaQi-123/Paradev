@@ -49,16 +49,22 @@ describe("searchSessions", () => {
 			content: [{ type: "text", text: "帮我看下\n飞书卡片为什么误推" }],
 		});
 		session("replied", "别的事");
-		item("replied", { kind: "agent_message", text: "已经改好飞书那版" });
+		item("replied", {
+			id: "msg-1",
+			kind: "agent_message",
+			text: "已经改好飞书那版",
+		});
 		session("tool", "工具");
 		item("tool", { kind: "tool_call", output: "飞书" });
 
 		const hits = searchSessions(db, " 飞书 ", 10);
-		expect(hits.map((hit) => [hit.sessionId, hit.snippet])).toEqual([
-			["titled", undefined],
-			["replied", "已经改好飞书那版"],
-			["asked", "帮我看下 飞书卡片为什么误推"],
-		]);
+		expect(hits.map((hit) => [hit.sessionId, hit.snippet, hit.itemId])).toEqual(
+			[
+				["titled", undefined, undefined],
+				["replied", "已经改好飞书那版", "msg-1"],
+				["asked", "帮我看下 飞书卡片为什么误推", undefined],
+			],
+		);
 	});
 
 	it("reads messages through the partial index", () => {

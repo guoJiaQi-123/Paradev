@@ -42,6 +42,7 @@ const FOREIGN_FIND_SCOPES = '[role="dialog"], [role="alertdialog"]';
 type ScrollToMessage = ReturnType<typeof useMessageScroller>["scrollToMessage"];
 
 type Current = { match: FindMatch; index: number };
+type PendingSearch = { needle: string; itemId: string | undefined };
 type Reveal = { match: FindMatch; messageId: string; frames: number };
 
 export type UseTranscriptFindOptions = {
@@ -65,6 +66,8 @@ export type TranscriptFind = {
 	open: () => void;
 	/** Opens the bar, or puts focus back in it with the query selected. */
 	show: () => void;
+	/** Opens the bar on `query` and lands on its match in `itemId`, or on the last match. */
+	search: (query: string, itemId?: string) => void;
 	close: () => void;
 	query: string;
 	setQuery: (query: string) => void;
@@ -114,6 +117,9 @@ export function useTranscriptFind({
 	const [query, setQuery] = useState("");
 	const [current, setCurrent] = useState<Current | null>(null);
 	const [jumps, setJumps] = useState(0);
+	const [pendingSearch, setPendingSearch] = useState<PendingSearch | null>(
+		null,
+	);
 	const inputRef = useRef<HTMLInputElement>(null);
 
 	const omittedItemIds = useMemo(
@@ -219,6 +225,7 @@ export function useTranscriptFind({
 	const dismiss = useCallback(() => {
 		setIsOpen(false);
 		setCurrent(null);
+		setPendingSearch(null);
 		revealRef.current = null;
 	}, []);
 	const close = useCallback(() => {
@@ -234,6 +241,13 @@ export function useTranscriptFind({
 		inputRef.current?.focus();
 		inputRef.current?.select();
 	}, [isOpen]);
+
+	const search = useCallback((nextQuery: string, itemId?: string) => {
+		setPendingSearch({ needle: findNeedle(nextQuery), itemId });
+		setQuery(nextQuery);
+		setCurrent(null);
+		setIsOpen(true);
+	}, []);
 
 	const findEnabled = usePaneHotkeyEnabled(isActive);
 	useHotkey("FIND_IN_CHAT", show, {
@@ -269,11 +283,25 @@ export function useTranscriptFind({
 			if (!needle) setCurrent(null);
 			return;
 		}
-		if (jumpedForRef.current === needle && currentRef.current !== null) return;
+		if (pendingSearch && pendingSearch.needle !== needle) return;
+		if (
+			!pendingSearch &&
+			jumpedForRef.current === needle &&
+			currentRef.current !== null
+		)
+			return;
 		if (matches.length === 0) return;
 		jumpedForRef.current = needle;
-		goToRef.current(0);
-	}, [isOpen, needle, matches]);
+		if (!pendingSearch) {
+			goToRef.current(0);
+			return;
+		}
+		setPendingSearch(null);
+		const preferred = matches.findIndex(
+			(match) => match.itemId === pendingSearch.itemId,
+		);
+		goToRef.current(preferred === -1 ? matches.length - 1 : preferred);
+	}, [isOpen, needle, matches, pendingSearch]);
 
 	useEffect(() => {
 		if (!isOpen || jumps === 0) return;
@@ -338,6 +366,7 @@ export function useTranscriptFind({
 		loading: isOpen && omittedItemIds.length > 0,
 		open,
 		show,
+		search,
 		close,
 		query,
 		setQuery,

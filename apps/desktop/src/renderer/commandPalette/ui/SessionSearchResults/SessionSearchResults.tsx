@@ -9,6 +9,7 @@ import { LuArchive, LuMessagesSquare } from "react-icons/lu";
 import { chatTransportFor } from "renderer/routes/_authenticated/_dashboard/workspace/$workspaceId/hooks/usePaneRegistry/components/ChatSession/hooks/useSessionClient";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
+import { useChatFindIntent } from "renderer/stores/chat-find-intent";
 import { useFrameStackStore } from "../../core/frames";
 import { MatchedText } from "../MatchedText";
 import {
@@ -109,6 +110,11 @@ export function SessionSearchResults({ query }: { query: string }) {
 					onSelect={() => {
 						if (stale) return;
 						setOpen(false);
+						useChatFindIntent.getState().request({
+							sessionId: hit.sessionId,
+							query: debounced,
+							itemId: hit.itemId,
+						});
 						void navigate({
 							to: "/workspace/$workspaceId",
 							params: { workspaceId: hit.scopeId },
@@ -120,27 +126,33 @@ export function SessionSearchResults({ query }: { query: string }) {
 					}}
 				>
 					<LuMessagesSquare className="text-muted-foreground" />
-					<div className="flex min-w-0 flex-1 flex-col">
-						<span className="truncate">
-							<MatchedText
-								text={hit.title || t({ message: "Untitled chat" })}
-								query={debounced}
-							/>
-						</span>
-						<span className="truncate text-xs text-muted-foreground">
-							{workspaceName}
-							{hit.snippet ? " · " : ""}
-							{hit.snippet ? (
-								<MatchedText text={hit.snippet} query={debounced} />
+					<div className="flex min-w-0 flex-1 flex-col gap-0.5">
+						<div className="flex min-w-0 items-center gap-2">
+							<span className="min-w-0 flex-1 truncate">
+								<MatchedText
+									text={hit.title || t({ message: "Untitled chat" })}
+									query={debounced}
+								/>
+							</span>
+							<span
+								className="max-w-[40%] shrink-0 truncate text-[11px] text-muted-foreground/70"
+								title={workspaceName}
+							>
+								{workspaceName}
+							</span>
+							{archived ? (
+								<span className="flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+									<LuArchive className="size-3" />
+									{t({ message: "Archived" })}
+								</span>
 							) : null}
-						</span>
+						</div>
+						{hit.snippet ? (
+							<span className="line-clamp-2 text-xs text-muted-foreground">
+								<MatchedText text={hit.snippet} query={debounced} />
+							</span>
+						) : null}
 					</div>
-					{archived ? (
-						<span className="flex shrink-0 items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-							<LuArchive className="size-3" />
-							{t({ message: "Archived" })}
-						</span>
-					) : null}
 				</CommandItem>
 			))}
 		</CommandGroup>

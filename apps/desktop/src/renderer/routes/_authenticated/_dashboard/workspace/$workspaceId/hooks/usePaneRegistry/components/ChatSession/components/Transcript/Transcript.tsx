@@ -32,6 +32,7 @@ import {
 	useState,
 } from "react";
 import { env } from "renderer/env.renderer";
+import { useChatFindIntent } from "renderer/stores/chat-find-intent";
 import { pageLinkFinder } from "../../../../utils/pageLinks";
 import {
 	CHAT_COLUMN_CLASSNAME,
@@ -315,6 +316,15 @@ export function Transcript({
 		onClose: onCloseFind,
 	});
 	useImperativeHandle(ref, () => ({ openFind: find.show }), [find.show]);
+	const findIntent = useChatFindIntent((state) =>
+		state.intent?.sessionId === sessionId ? state.intent : null,
+	);
+	const { search } = find;
+	useEffect(() => {
+		if (!findIntent || !isActive) return;
+		useChatFindIntent.getState().consume(sessionId);
+		search(findIntent.query, findIntent.itemId);
+	}, [findIntent, isActive, sessionId, search]);
 	// A search covers the whole conversation, so it pages every turn in.
 	const olderPages = useLoadOlderOnReach({
 		hasOlder,

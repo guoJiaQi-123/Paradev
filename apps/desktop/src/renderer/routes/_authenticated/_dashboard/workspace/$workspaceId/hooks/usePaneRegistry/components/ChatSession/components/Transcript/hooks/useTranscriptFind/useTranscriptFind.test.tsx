@@ -115,6 +115,24 @@ test("a settled query counts every hit, lands on the first and steps around", as
 	expect(result.current.currentIndex).toBe(2);
 });
 
+test("a search from outside lands on its hit in the given message, else on the last", async () => {
+	const { result } = renderFind();
+	act(() => result.current.open());
+	act(() => result.current.setQuery("login"));
+	await settle();
+	expect(result.current.currentIndex).toBe(0);
+
+	act(() => result.current.search("Login", "agent-1"));
+	await settle();
+	expect(result.current.query).toBe("Login");
+	expect(result.current.currentRowKey).toBe("agent-1");
+	expect(result.current.currentIndex).toBe(1);
+
+	act(() => result.current.search("login", "gone"));
+	await settle();
+	expect(result.current.currentIndex).toBe(2);
+});
+
 test("the current hit keeps its place when earlier hits stream in", async () => {
 	const { result, rerender, initial, scrollToMessage } = renderFind();
 	act(() => result.current.open());
