@@ -19,6 +19,12 @@ export const dynamic = "force-dynamic";
 
 export type PlanPriority = "P0" | "P1" | "P2";
 export type PlanItemStatus = "todo" | "in_progress" | "done" | "dropped";
+const PLAN_STATUSES: PlanItemStatus[] = [
+	"todo",
+	"in_progress",
+	"done",
+	"dropped",
+];
 
 export interface PlanSubtask {
 	id: string;
@@ -792,6 +798,7 @@ export async function POST(req: NextRequest) {
 		done?: string[];
 		learned?: string;
 		next?: string;
+		status?: PlanItemStatus;
 	} | null;
 
 	if (!body?.action) {
@@ -1010,7 +1017,8 @@ export async function POST(req: NextRequest) {
 		body.action === "carry-over" ||
 		body.action === "promote-to-week" ||
 		body.action === "pick-today" ||
-		body.action === "write-review"
+		body.action === "write-review" ||
+		body.action === "set-status"
 	) {
 		const date =
 			body.date && isValidDateKey(body.date) ? body.date : todayBeijing();
@@ -1035,6 +1043,22 @@ export async function POST(req: NextRequest) {
 				),
 			});
 		};
+
+		if (body.action === "set-status") {
+			const { itemId, status } = body;
+			if (!itemId || !status || !PLAN_STATUSES.includes(status)) {
+				return NextResponse.json({ error: "Bad status" }, { status: 400 });
+			}
+			const withStatus = (items: PlanItem[]) =>
+				items.map((item) => (item.id === itemId ? { ...item, status } : item));
+			if (day.items.some((item) => item.id === itemId)) {
+				return save({ ...day, items: withStatus(day.items) }, null);
+			}
+			if (week.items.some((item) => item.id === itemId)) {
+				return save(day, { ...week, items: withStatus(week.items) });
+			}
+			return NextResponse.json({ error: "Unknown goal" }, { status: 404 });
+		}
 
 		if (body.action === "write-review") {
 			const reviewNote = formatReview({

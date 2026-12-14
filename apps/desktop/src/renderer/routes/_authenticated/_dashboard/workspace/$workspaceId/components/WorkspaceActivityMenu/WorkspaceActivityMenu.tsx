@@ -83,6 +83,7 @@ import { AnimatedHeight } from "./components/AnimatedHeight";
 import { BackgroundWorkRow } from "./components/BackgroundWorkRow";
 import { ChangesMenuRow } from "./components/ChangesMenuRow";
 import { FinishedSubagentRow } from "./components/FinishedSubagentRow";
+import { LinkedGoalsSection } from "./components/LinkedGoalsSection";
 import { MenuGroup } from "./components/MenuGroup";
 import { PagesMenuRow } from "./components/PagesMenuRow";
 import {
@@ -767,6 +768,9 @@ export function WorkspaceActivityMenu({
 								/>
 							</section>
 						)}
+						{currentWorkspace ? (
+							<LinkedGoalsSection workspace={currentWorkspace} enabled={open} />
+						) : null}
 						{pullRequests.length > 0 && (
 							<MenuGroup
 								title={<Trans>Pull requests</Trans>}
