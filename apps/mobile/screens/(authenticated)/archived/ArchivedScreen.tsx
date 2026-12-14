@@ -26,7 +26,7 @@ export function ArchivedScreen() {
 			contentContainerStyle={{ paddingTop: 8, paddingBottom: 48 }}
 		>
 			<Text className="text-muted-foreground px-5 pb-3 text-[13px]">
-				右滑一项可以取消归档，长按看更多操作。归档和电脑端同步，主机上的工作区和会话都不受影响。
+				右滑一项再点「取消归档」即可恢复，长按看更多操作。归档和电脑端同步，主机上的工作区和会话都不受影响。
 			</Text>
 			{archived.length === 0 ? (
 				<Text className="text-muted-foreground py-16 text-center text-[14px]">

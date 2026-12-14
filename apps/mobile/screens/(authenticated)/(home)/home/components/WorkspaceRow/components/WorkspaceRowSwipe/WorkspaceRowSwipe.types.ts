@@ -10,10 +10,10 @@ export interface SwipeAction {
 
 export interface WorkspaceRowSwipeProps {
 	enabled: boolean;
-	/** Swiping the row right far enough runs this. */
-	fullSwipe: SwipeAction;
+	/** Swiping the row right shows these. */
+	leading: SwipeAction[];
 	/** Swiping the row left shows these. */
-	buttons: SwipeAction[];
+	trailing: SwipeAction[];
 	children: ReactNode;
 }
 

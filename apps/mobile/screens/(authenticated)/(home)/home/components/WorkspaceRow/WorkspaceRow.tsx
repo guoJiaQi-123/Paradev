@@ -135,15 +135,17 @@ export function WorkspaceRow({
 		<RowLink href={href}>
 			<WorkspaceRowSwipe
 				enabled={!card}
-				fullSwipe={{
-					label: archived
-						? t({ message: "Unarchive" })
-						: t({ message: "Archive" }),
-					icon: archived ? ArchiveRestore : Archive,
-					color: archived ? SWIPE_COLORS.pin : SWIPE_COLORS.archive,
-					onPress: () => setArchived([workspace.id], !archived),
-				}}
-				buttons={[
+				leading={[
+					{
+						label: archived
+							? t({ message: "Unarchive" })
+							: t({ message: "Archive" }),
+						icon: archived ? ArchiveRestore : Archive,
+						color: archived ? SWIPE_COLORS.pin : SWIPE_COLORS.archive,
+						onPress: () => setArchived([workspace.id], !archived),
+					},
+				]}
+				trailing={[
 					{
 						label: isUnread
 							? t({ message: "Mark as Read" })
