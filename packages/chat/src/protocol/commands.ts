@@ -219,6 +219,13 @@ export const listSessionsInputSchema = z.object({
 });
 export type ListSessionsInput = z.infer<typeof listSessionsInputSchema>;
 
+/** Sessions whose title or messages contain `query`, closed ones included. */
+export const searchSessionsInputSchema = z.object({
+	query: z.string().trim().min(1).max(200),
+	limit: z.number().int().positive().max(100).default(20),
+});
+export type SearchSessionsInput = z.input<typeof searchSessionsInputSchema>;
+
 /**
  * Native harness history for the resume picker. Additive: this does not change
  * `listSessions`, which stays the journal of sessions this app has opened.

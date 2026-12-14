@@ -18,6 +18,7 @@ import {
 	respondToUsageLimitInputSchema,
 	resumeQueueInputSchema,
 	rewindSessionInputSchema,
+	searchSessionsInputSchema,
 	setConfigOptionInputSchema,
 	setModeInputSchema,
 	steerSubagentInputSchema,
@@ -258,6 +259,10 @@ export function createChatRouter(
 						: { scopeId: input.workspaceId }),
 				}),
 			),
+
+		searchSessions: t.procedure
+			.input(searchSessionsInputSchema)
+			.query(({ input }) => runtime.commands.searchSessions(input)),
 
 		discoverSessions: t.procedure
 			.input(discoverSessionsInputSchema)

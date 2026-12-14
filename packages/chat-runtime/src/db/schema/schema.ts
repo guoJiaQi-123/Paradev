@@ -1,4 +1,5 @@
 import type { SessionStatus } from "@superset/chat/protocol";
+import { sql } from "drizzle-orm";
 import {
 	index,
 	integer,
@@ -8,6 +9,13 @@ import {
 } from "drizzle-orm/sqlite-core";
 
 export const CHAT_DB_FILENAME = "chat.db";
+
+/**
+ * Session search reads only these rows; its query must repeat the filter word
+ * for word to use the index. An unreadable row must not fail the write.
+ */
+export const JOURNAL_MESSAGE_FILTER =
+	"(case when json_valid(event_json) then json_extract(event_json, '$.item.kind') end) in ('user_message', 'agent_message')";
 
 export const chatJournal = sqliteTable(
 	"chat_journal",
@@ -20,6 +28,9 @@ export const chatJournal = sqliteTable(
 	},
 	(table) => [
 		primaryKey({ columns: [table.sessionId, table.epoch, table.seq] }),
+		index("chat_journal_message_idx")
+			.on(table.sessionId)
+			.where(sql.raw(JOURNAL_MESSAGE_FILTER)),
 	],
 );
 

@@ -1,0 +1,1 @@
+CREATE INDEX `chat_journal_message_idx` ON `chat_journal` (`session_id`) WHERE (case when json_valid(event_json) then json_extract(event_json, '$.item.kind') end) in ('user_message', 'agent_message');

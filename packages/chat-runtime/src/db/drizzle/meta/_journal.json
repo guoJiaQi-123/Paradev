@@ -50,6 +50,13 @@
       "when": 1795620142681,
       "tag": "0006_session_terminal_id",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1797058104887,
+      "tag": "0007_journal_message_index",
+      "breakpoints": true
     }
   ]
 }

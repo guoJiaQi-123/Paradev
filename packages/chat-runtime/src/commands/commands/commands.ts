@@ -64,6 +64,8 @@ import {
 	respondToUsageLimitInputSchema,
 	resumeQueueInputSchema,
 	rewindSessionInputSchema,
+	type SearchSessionsInput,
+	searchSessionsInputSchema,
 	sessionNotRunningMessage,
 	setConfigOptionInputSchema,
 	setModeInputSchema,
@@ -86,6 +88,7 @@ import type { ChatJournal } from "../../journal";
 import type { ChatSessionStore } from "../../projection";
 import type { ChatResetReason, PageResult } from "../../replay";
 import { latestSeq, readPage, readSince } from "../../replay";
+import { type SessionSearchHit, searchSessions } from "../../search";
 import type { SelectionMemory } from "../../selections";
 import type {
 	CarriedSession,
@@ -360,6 +363,7 @@ export type ChatCommands = {
 	): Promise<TurnUndoResult>;
 	getQueue(input: GetSessionInput): GetQueueResult;
 	listSessions(input: ListSessionsCommandInput): ChatSessionListEntry[];
+	searchSessions(input: SearchSessionsInput): SessionSearchHit[];
 	discoverSessions(
 		input: DiscoverSessionsCommandInput,
 	): Promise<DiscoverSessionsResult>;
@@ -1051,7 +1055,11 @@ export function createCommands(options: CommandsOptions): ChatCommands {
 				}
 			}
 
-			if (!forkedHarnessSessionId && !parsed.handoffPrompt && !isCrossWorkspace) {
+			if (
+				!forkedHarnessSessionId &&
+				!parsed.handoffPrompt &&
+				!isCrossWorkspace
+			) {
 				return null;
 			}
 
@@ -1260,6 +1268,11 @@ export function createCommands(options: CommandsOptions): ChatCommands {
 		},
 
 		listSessions,
+
+		searchSessions(input) {
+			const { query, limit } = searchSessionsInputSchema.parse(input);
+			return searchSessions(options.db, query, limit);
+		},
 
 		async discoverSessions(input) {
 			const parsed = discoverSessionsCommandSchema.parse(input);

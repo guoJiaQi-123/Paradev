@@ -7,4 +7,5 @@ export {
 	chatSelections,
 	chatSessionsLocal,
 	chatSyncState,
+	JOURNAL_MESSAGE_FILTER,
 } from "./schema";

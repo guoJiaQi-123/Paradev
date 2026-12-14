@@ -11,6 +11,7 @@ import { useActiveCommands } from "../../core/useActiveCommands";
 import { WORKSPACES_COMMAND_ID } from "../../modules/navigation/commands";
 import { ChatSearchResults } from "../ChatSearchResults";
 import { CommandItemRow } from "../CommandItemRow/CommandItemRow";
+import { SessionSearchResults } from "../SessionSearchResults";
 import { useSwitcherGroups } from "../WorkspaceList/hooks/useSwitcherGroups";
 import {
 	rankSwitcherRows,
@@ -143,6 +144,9 @@ export function CommandListView({ query, onSelect }: CommandListViewProps) {
 				<Trans>No results</Trans>
 			</CommandEmpty>
 			{blocks.map((block) => block.node)}
+			{showsCommands && !parsed.commandsOnly && (
+				<SessionSearchResults query={parsed.query} />
+			)}
 			{chatSearchEnabled && showsCommands && !parsed.commandsOnly && (
 				<ChatSearchResults query={parsed.query} />
 			)}
