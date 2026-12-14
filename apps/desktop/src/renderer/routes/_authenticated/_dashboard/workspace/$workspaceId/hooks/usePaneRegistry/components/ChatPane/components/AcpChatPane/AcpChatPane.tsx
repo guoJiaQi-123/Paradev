@@ -133,7 +133,8 @@ export function AcpChatPane({
 	onRestoreQueuedPrompts: (prompts: UserContent[][]) => void;
 	onSessionCreated: (sessionId: string, pendingPrompt?: string) => void;
 	onModeChange?: (modeId: string) => void;
-	onSessionInfo: (info: SessionInfo) => void;
+	/** `agentLabel` is what a new chat of this agent is titled until the agent names it. */
+	onSessionInfo: (info: SessionInfo, agentLabel: string | undefined) => void;
 	onOpenFile?: OpenFile;
 	onOpenDiff?: OpenDiff;
 	onOpenPage?: OpenPage;
@@ -907,7 +908,10 @@ export function AcpChatPane({
 			onNewChat={newChat}
 			onSessionState={(state) => {
 				if (!mounted.current) return;
-				onSessionInfo(sessionInfoFromState(state, agent?.sessionId));
+				onSessionInfo(
+					sessionInfoFromState(state, agent?.sessionId),
+					presetLabel,
+				);
 			}}
 			pendingPrompts={pendingPrompts}
 			terminalId={terminalId}

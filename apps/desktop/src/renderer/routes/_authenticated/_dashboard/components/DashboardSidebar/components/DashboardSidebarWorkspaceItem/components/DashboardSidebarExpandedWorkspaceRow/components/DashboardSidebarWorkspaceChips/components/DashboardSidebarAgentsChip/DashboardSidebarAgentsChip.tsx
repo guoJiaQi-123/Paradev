@@ -12,6 +12,7 @@ import { useDashboardSidebarChipHoverSuppression } from "../../../../hooks/useDa
 import type { DashboardSidebarRunningAgent } from "../../hooks/useDashboardSidebarWorkspaceRunningAgents";
 import { DashboardSidebarAgentAvatar } from "./components/DashboardSidebarAgentAvatar";
 import { DashboardSidebarAgentHoverRow } from "./components/DashboardSidebarAgentHoverRow";
+import { useChatSessionTitles } from "./hooks/useChatSessionTitles";
 
 interface DashboardSidebarAgentsChipProps {
 	workspaceId: string;
@@ -31,6 +32,10 @@ export function DashboardSidebarAgentsChip({
 	const { t } = useLingui();
 	const { isOpen, onOpenChange, onPointerLeave, toggleOpen } =
 		useDashboardSidebarChipHoverSuppression();
+	const titles = useChatSessionTitles(
+		workspaceId,
+		isOpen && agents.some((agent) => agent.chatSessionId),
+	);
 
 	const subagentCount = agents.reduce(
 		(total, agent) => total + agent.subagents.length,
@@ -129,6 +134,11 @@ export function DashboardSidebarAgentsChip({
 							key={agent.sourceKey}
 							workspaceId={workspaceId}
 							agent={agent}
+							title={
+								agent.chatSessionId
+									? titles.get(agent.chatSessionId)
+									: undefined
+							}
 						/>
 					))}
 				</div>

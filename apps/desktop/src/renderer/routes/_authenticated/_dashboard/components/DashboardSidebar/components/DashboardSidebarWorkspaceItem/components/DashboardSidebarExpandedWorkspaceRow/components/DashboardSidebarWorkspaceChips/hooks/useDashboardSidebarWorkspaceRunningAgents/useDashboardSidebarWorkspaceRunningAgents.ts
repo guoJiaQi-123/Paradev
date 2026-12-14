@@ -26,6 +26,8 @@ export interface DashboardSidebarRunningAgent {
 	source: NotificationSource;
 	/** Host terminal the agent is bound to. */
 	terminalId: string;
+	/** The chat session, when the agent runs as a chat rather than in a terminal. */
+	chatSessionId?: string;
 	/** Agent identity id (`claude`, `codex`, …) — drives label + icon. */
 	agentId: AgentIdentityId;
 	/** `idle` | `working` | `permission` | `review`. */
@@ -58,6 +60,9 @@ export function useDashboardSidebarWorkspaceRunningAgents(
 				sourceKey: `terminal:${binding.terminalId}`,
 				source: { type: "terminal", id: binding.terminalId },
 				terminalId: binding.terminalId,
+				...(binding.chatSessionId
+					? { chatSessionId: binding.chatSessionId }
+					: {}),
 				agentId: binding.agentId,
 				status: statuses.get(binding.terminalId) ?? "idle",
 				startedAt: binding.startedAt,

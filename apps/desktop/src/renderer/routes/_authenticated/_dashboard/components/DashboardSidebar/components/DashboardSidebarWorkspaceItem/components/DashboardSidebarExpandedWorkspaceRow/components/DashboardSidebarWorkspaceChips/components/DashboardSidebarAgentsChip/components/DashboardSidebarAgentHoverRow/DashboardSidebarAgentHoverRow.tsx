@@ -24,11 +24,14 @@ const STATUS_TEXT_CLASS: Record<RunningAgentStatus, string> = {
 interface DashboardSidebarAgentHoverRowProps {
 	workspaceId: string;
 	agent: DashboardSidebarRunningAgent;
+	/** The chat's title, shown instead of the agent's name once it has one. */
+	title?: string | undefined;
 }
 
 export function DashboardSidebarAgentHoverRow({
 	workspaceId,
 	agent,
+	title,
 }: DashboardSidebarAgentHoverRowProps) {
 	const { t } = useLingui();
 	const navigate = useNavigate();
@@ -71,7 +74,9 @@ export function DashboardSidebarAgentHoverRow({
 					className="flex min-w-0 flex-1 items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 				>
 					<DashboardSidebarAgentAvatar agent={agent} />
-					<span className="min-w-0 truncate text-xs">{agent.label}</span>
+					<span className="min-w-0 truncate text-xs" title={title}>
+						{title ?? agent.label}
+					</span>
 					{agent.subagents.length > 0 && (
 						<span className="shrink-0 text-[10px] text-muted-foreground">
 							+{agent.subagents.length}

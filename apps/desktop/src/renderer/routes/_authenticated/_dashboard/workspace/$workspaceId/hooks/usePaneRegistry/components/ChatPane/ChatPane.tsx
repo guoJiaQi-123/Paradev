@@ -163,7 +163,13 @@ export function ChatPane({
 				modelId={data.chatModelId}
 				effortId={data.chatEffortId}
 				modeId={data.chatModeId}
-				onSessionInfo={(info) => {
+				onSessionInfo={(info, agentLabel) => {
+					if (info.title && agentLabel && ctx.pane.titleOverride === agentLabel)
+						ctx.store.getState().setPaneTitleOverride({
+							tabId: ctx.tab.id,
+							paneId: ctx.pane.id,
+							titleOverride: undefined,
+						});
 					const next = sessionInfoPaneData(latest.current, info);
 					if (!next) return;
 					latest.current = next;
