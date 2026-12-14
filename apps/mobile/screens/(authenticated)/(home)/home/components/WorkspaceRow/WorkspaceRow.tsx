@@ -3,6 +3,14 @@ import type { SelectGithubPullRequest } from "@superset/db/schema";
 import { i18n } from "@superset/i18n";
 import { useFormat } from "@superset/i18n/react";
 import { useRouter } from "expo-router";
+import {
+	Archive,
+	ArchiveRestore,
+	Bell,
+	BellDot,
+	Pin,
+	PinOff,
+} from "lucide-react-native";
 import { View } from "react-native";
 import { RowLink } from "@/components/RowLink";
 import { Text } from "@/components/ui/text";
@@ -33,10 +41,16 @@ import {
 	WorkspaceRowMenu,
 	type WorkspaceRowMenuProps,
 } from "./components/WorkspaceRowMenu";
+import { WorkspaceRowSwipe } from "./components/WorkspaceRowSwipe";
 import { useWorkspaceMove } from "./hooks/useWorkspaceMove";
 import { useWorkspaceRowActions } from "./hooks/useWorkspaceRowActions";
 
 const MAX_SESSION_MARKS = 3;
+const SWIPE_COLORS = {
+	unread: "#2F9BD6",
+	pin: "#3D7EF0",
+	archive: "#2E9E7E",
+} as const;
 
 export function WorkspaceRow({
 	workspace,
@@ -119,90 +133,120 @@ export function WorkspaceRow({
 
 	return (
 		<RowLink href={href}>
-			<WorkspaceRowMenu
-				// Deleting a local workspace retires the record and leaves the
-				// checkout alone, so every row on a host is deletable.
-				canRename
-				canDelete
-				isCloud={false}
-				isUnread={isUnread}
-				onToggleUnread={toggleUnread}
-				pinned={pinned}
-				onTogglePin={() => togglePin(workspace.id)}
-				archived={archived}
-				onToggleArchive={() => setArchived([workspace.id], !archived)}
-				onRename={() => void renameWorkspace()}
-				onDelete={deleteWorkspace}
-				onCopyId={copyId}
-				onShare={shareWorkspace}
-				link={{ href, onCopied }}
-				move={move}
-				groups={groups}
+			<WorkspaceRowSwipe
+				enabled={!card}
+				fullSwipe={{
+					label: archived
+						? t({ message: "Unarchive" })
+						: t({ message: "Archive" }),
+					icon: archived ? ArchiveRestore : Archive,
+					color: archived ? SWIPE_COLORS.pin : SWIPE_COLORS.archive,
+					onPress: () => setArchived([workspace.id], !archived),
+				}}
+				buttons={[
+					{
+						label: isUnread
+							? t({ message: "Mark as Read" })
+							: t({ message: "Mark as Unread" }),
+						icon: isUnread ? Bell : BellDot,
+						color: SWIPE_COLORS.unread,
+						onPress: toggleUnread,
+					},
+					{
+						label: pinned ? t({ message: "Unpin" }) : t({ message: "Pin" }),
+						icon: pinned ? PinOff : Pin,
+						color: SWIPE_COLORS.pin,
+						onPress: () => togglePin(workspace.id),
+					},
+				]}
 			>
-				<WorkspaceRowFrame
-					lead={
-						<WorkspaceLead
-							attention={rowAttention}
-							creating={false}
-							failed={false}
-							pullRequest={
-								prIcon && pullRequest
-									? {
-											icon: prIcon.icon,
-											ink: prIcon.ink,
-											label: t({
-												message: `Pull request #${pullRequest.prNumber}`,
-											}),
-											onPress: () =>
-												router.push(
-													`/(authenticated)/workspace/${workspace.id}/pull-request/${pullRequest.prNumber}`,
-												),
-										}
-									: null
-							}
-						/>
-					}
-					name={workspace.name}
-					detailParts={detailParts}
-					trailing={
-						sessions.length > 0 ? (
-							<View className="flex-row items-center">
-								{sessions.slice(0, MAX_SESSION_MARKS).map((session, index) => (
-									<View
-										key={session.terminalId}
-										className={cn(
-											"bg-secondary size-6 items-center justify-center rounded-full",
-											index > 0 && "-ml-2",
-										)}
-									>
-										<AgentMark
-											agentId={session.agentId ?? ""}
-											size={12}
-											color={theme.mutedForeground}
-										/>
-									</View>
-								))}
-								{sessions.length > MAX_SESSION_MARKS ? (
-									<Text className="text-muted-foreground pl-1 text-[14px] tabular-nums">
-										+{formatNumber(sessions.length - MAX_SESSION_MARKS)}
-									</Text>
-								) : null}
-							</View>
-						) : null
-					}
-					card={card}
-					grouped={group !== undefined}
-					bar={group?.bar ?? null}
-					separator={separator}
-					onPress={() => router.navigate(`/(authenticated)${href}`)}
-					disabled={disabled}
-					accessibilityLabel={[
-						workspace.name,
-						...detailParts.map((part) => part.text),
-					].join(", ")}
-					phLabel="workspace-row"
-				/>
-			</WorkspaceRowMenu>
+				<WorkspaceRowMenu
+					// Deleting a local workspace retires the record and leaves the
+					// checkout alone, so every row on a host is deletable.
+					canRename
+					canDelete
+					isCloud={false}
+					isUnread={isUnread}
+					onToggleUnread={toggleUnread}
+					pinned={pinned}
+					onTogglePin={() => togglePin(workspace.id)}
+					archived={archived}
+					onToggleArchive={() => setArchived([workspace.id], !archived)}
+					onRename={() => void renameWorkspace()}
+					onDelete={deleteWorkspace}
+					onCopyId={copyId}
+					onShare={shareWorkspace}
+					link={{ href, onCopied }}
+					move={move}
+					groups={groups}
+				>
+					<WorkspaceRowFrame
+						lead={
+							<WorkspaceLead
+								attention={rowAttention}
+								creating={false}
+								failed={false}
+								pullRequest={
+									prIcon && pullRequest
+										? {
+												icon: prIcon.icon,
+												ink: prIcon.ink,
+												label: t({
+													message: `Pull request #${pullRequest.prNumber}`,
+												}),
+												onPress: () =>
+													router.push(
+														`/(authenticated)/workspace/${workspace.id}/pull-request/${pullRequest.prNumber}`,
+													),
+											}
+										: null
+								}
+							/>
+						}
+						name={workspace.name}
+						detailParts={detailParts}
+						trailing={
+							sessions.length > 0 ? (
+								<View className="flex-row items-center">
+									{sessions
+										.slice(0, MAX_SESSION_MARKS)
+										.map((session, index) => (
+											<View
+												key={session.terminalId}
+												className={cn(
+													"bg-secondary size-6 items-center justify-center rounded-full",
+													index > 0 && "-ml-2",
+												)}
+											>
+												<AgentMark
+													agentId={session.agentId ?? ""}
+													size={12}
+													color={theme.mutedForeground}
+												/>
+											</View>
+										))}
+									{sessions.length > MAX_SESSION_MARKS ? (
+										<Text className="text-muted-foreground pl-1 text-[14px] tabular-nums">
+											+{formatNumber(sessions.length - MAX_SESSION_MARKS)}
+										</Text>
+									) : null}
+								</View>
+							) : null
+						}
+						card={card}
+						grouped={group !== undefined}
+						bar={group?.bar ?? null}
+						separator={separator}
+						onPress={() => router.navigate(`/(authenticated)${href}`)}
+						disabled={disabled}
+						accessibilityLabel={[
+							workspace.name,
+							...detailParts.map((part) => part.text),
+						].join(", ")}
+						phLabel="workspace-row"
+					/>
+				</WorkspaceRowMenu>
+			</WorkspaceRowSwipe>
 		</RowLink>
 	);
 }
