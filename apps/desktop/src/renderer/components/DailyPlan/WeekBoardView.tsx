@@ -134,7 +134,7 @@ export function WeekBoardView({
 						onClick={onGenerateWeekReview}
 						className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-[11px] text-foreground/90 transition-colors hover:bg-fill-hover"
 					>
-						<Sparkles className="size-3 text-amber-400" />
+						<Sparkles className="size-3 text-amber-700 dark:text-amber-400" />
 						<span>一键汇总本周复盘</span>
 					</button>
 				</div>
@@ -202,7 +202,7 @@ export function WeekBoardView({
 												{day.date.slice(5)}
 											</span>
 											{isToday && (
-												<span className="rounded bg-emerald-500/20 px-1 py-0.25 text-[9px] font-medium text-emerald-300">
+												<span className="rounded bg-emerald-500/20 px-1 py-0.25 text-[9px] font-medium text-emerald-700 dark:text-emerald-300">
 													今天
 												</span>
 											)}
@@ -260,7 +260,7 @@ export function WeekBoardView({
 															{item.status === "done" ? (
 																<CheckCircle2 className="size-3.5 text-emerald-500" />
 															) : item.status === "in_progress" ? (
-																<Clock className="size-3.5 text-amber-400" />
+																<Clock className="size-3.5 text-amber-700 dark:text-amber-400" />
 															) : (
 																<Circle className="size-3.5" />
 															)}
@@ -323,10 +323,10 @@ export function WeekBoardView({
 																	className={cn(
 																		"inline-flex items-center gap-1 rounded px-1 py-0.2 font-mono text-[9px] transition-colors",
 																		hasWorkingWs
-																			? "bg-emerald-500/25 text-emerald-200"
+																			? "bg-emerald-500/25 text-emerald-800 dark:text-emerald-200"
 																			: hasPermissionWs
-																				? "bg-amber-500/25 text-amber-200"
-																				: "bg-sky-500/15 text-sky-300 hover:text-sky-200",
+																				? "bg-amber-500/25 text-amber-800 dark:text-amber-200"
+																				: "bg-sky-500/15 text-sky-700 dark:text-sky-300 hover:text-sky-800 dark:hover:text-sky-200",
 																	)}
 																>
 																	{hasWorkingWs || hasPermissionWs ? (
@@ -371,7 +371,7 @@ export function WeekBoardView({
 																	}
 																	onCarryToNextDay(day.date, item);
 																}}
-																className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-fill-hover hover:text-amber-300"
+																className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-fill-hover hover:text-amber-700 dark:hover:text-amber-300"
 															>
 																<ArrowRight className="size-3" />
 															</button>
@@ -420,8 +420,8 @@ export function WeekBoardView({
 																				className={cn(
 																					"inline-flex max-w-full items-center gap-1 rounded border px-1.5 py-0.25 text-[10px] hover:underline",
 																					isRunning
-																						? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
-																						: "border-sky-500/35 bg-sky-500/12 text-sky-300",
+																						? "border-emerald-400/60 bg-emerald-500/20 text-emerald-800 dark:text-emerald-200"
+																						: "border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300",
 																				)}
 																			>
 																				{isRunning ? (

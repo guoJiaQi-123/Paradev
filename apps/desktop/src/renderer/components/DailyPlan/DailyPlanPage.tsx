@@ -68,6 +68,8 @@ import {
 	type PlanPriority,
 	type PlanViewMode,
 	PRIORITY_META,
+	RECURRING_DAYS,
+	RECURRING_OPTIONS,
 	type RecurringFrequency,
 	type RecurringRule,
 	shiftDate,
@@ -458,6 +460,53 @@ export function DailyPlanPage() {
 			fetchWeek,
 			fetchMonth,
 		],
+	);
+
+	const handleMakeRecurring = useCallback(
+		async (
+			item: PlanItem,
+			dayKey: string,
+			frequency: RecurringFrequency,
+		): Promise<Pick<PlanItem, "recurringId" | "source"> | null> => {
+			try {
+				const res = await fetch(apiUrl("/api/daily-plan"), {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({
+						action: "make-recurring",
+						date: dayKey,
+						itemId: item.id,
+						rule: { frequency, days: RECURRING_DAYS },
+					}),
+				});
+				const data = (await res.json()) as {
+					ok?: boolean;
+					day?: DayPlanRecord;
+					createdCount?: number;
+					error?: string;
+				};
+				const saved = data.day?.items.find((x) => x.id === item.id);
+				if (!res.ok || !data.ok || !saved) {
+					toast.error(
+						res.status === 404
+							? "这个目标还没保存好，稍等一下再试"
+							: (data.error ?? "转成周期任务失败"),
+					);
+					return null;
+				}
+				toast.success(
+					`「${item.title}」改成了周期任务，排进了之后 ${data.createdCount ?? 0} 天`,
+				);
+				void fetchRecurring();
+				return { recurringId: saved.recurringId, source: saved.source };
+			} catch (err) {
+				toast.error(
+					err instanceof Error ? `转换失败：${err.message}` : "转换失败",
+				);
+				return null;
+			}
+		},
+		[fetchRecurring],
 	);
 
 	const handleDeleteRecurring = useCallback(
@@ -1122,7 +1171,7 @@ export function DailyPlanPage() {
 							className={cn(
 								"shrink-0 rounded-md border px-2 py-1 text-[11px] outline-none",
 								quickRepeat !== "once"
-									? "border-sky-500/40 bg-sky-500/15 text-sky-300"
+									? "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300"
 									: "border-border/60 bg-background text-muted-foreground",
 							)}
 						>
@@ -1204,7 +1253,7 @@ export function DailyPlanPage() {
 										"rounded-md border border-dashed px-3 py-2 text-xs transition-colors",
 										dragOverTarget?.kind === "group" &&
 											dragOverTarget.priority === prio
-											? "border-sky-400 bg-sky-500/10 text-sky-300"
+											? "border-sky-400 bg-sky-500/10 text-sky-700 dark:text-sky-300"
 											: "border-border/50 text-muted-foreground/50",
 									)}
 								>
@@ -1351,7 +1400,7 @@ export function DailyPlanPage() {
 														{item.status === "done" ? (
 															<CheckCircle2 className="size-4 text-emerald-500" />
 														) : item.status === "in_progress" ? (
-															<Clock className="size-4 text-amber-400" />
+															<Clock className="size-4 text-amber-700 dark:text-amber-400" />
 														) : (
 															<Circle className="size-4" />
 														)}
@@ -1648,10 +1697,10 @@ export function DailyPlanPage() {
 																		className={cn(
 																			"inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition-all",
 																			hasWorking
-																				? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]"
+																				? "border-emerald-400/60 bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]"
 																				: hasPermission
-																					? "border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
-																					: "border-sky-500/35 bg-sky-500/12 text-sky-300",
+																					? "border-amber-400/60 bg-amber-500/20 text-amber-800 dark:text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
+																					: "border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300",
 																		)}
 																	>
 																		<button
@@ -1692,7 +1741,7 @@ export function DailyPlanPage() {
 																				({groupWorkspaces.length})
 																			</span>
 																			{hasWorking && (
-																				<Loader2 className="size-2.5 shrink-0 animate-spin text-emerald-300" />
+																				<Loader2 className="size-2.5 shrink-0 animate-spin text-emerald-700 dark:text-emerald-300" />
 																			)}
 																		</button>
 																		<button
@@ -1743,10 +1792,10 @@ export function DailyPlanPage() {
 																		className={cn(
 																			"inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition-all",
 																			isWorking
-																				? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]"
+																				? "border-emerald-400/60 bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 shadow-[0_0_10px_rgba(16,185,129,0.22)]"
 																				: isPermission
-																					? "border-amber-400/60 bg-amber-500/20 text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
-																					: "border-sky-500/35 bg-sky-500/12 text-sky-300",
+																					? "border-amber-400/60 bg-amber-500/20 text-amber-800 dark:text-amber-200 shadow-[0_0_10px_rgba(245,158,11,0.2)]"
+																					: "border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300",
 																		)}
 																	>
 																		<button
@@ -1780,7 +1829,7 @@ export function DailyPlanPage() {
 																				{liveName}
 																			</span>
 																			{isWorking && (
-																				<Loader2 className="size-2.5 shrink-0 animate-spin text-emerald-300" />
+																				<Loader2 className="size-2.5 shrink-0 animate-spin text-emerald-700 dark:text-emerald-300" />
 																			)}
 																		</button>
 																		<button
@@ -1864,7 +1913,7 @@ export function DailyPlanPage() {
 																			item,
 																		);
 																	}}
-																	className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-amber-400/90 transition-colors hover:bg-amber-500/15 hover:text-amber-300"
+																	className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] text-amber-700/90 dark:text-amber-400/90 transition-colors hover:bg-amber-500/15 hover:text-amber-700 dark:hover:text-amber-300"
 																>
 																	<ArrowRight className="size-3" />
 																	<span>明天继续</span>
@@ -1923,10 +1972,10 @@ export function DailyPlanPage() {
 																						className={cn(
 																							"inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] transition-colors hover:underline",
 																							isWorking
-																								? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+																								? "border-emerald-400/60 bg-emerald-500/20 text-emerald-800 dark:text-emerald-200"
 																								: isPerm
-																									? "border-amber-400/60 bg-amber-500/20 text-amber-200"
-																									: "border-sky-500/30 bg-sky-500/10 text-sky-300",
+																									? "border-amber-400/60 bg-amber-500/20 text-amber-800 dark:text-amber-200"
+																									: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
 																						)}
 																					>
 																						{(isWorking || isPerm) && (
@@ -1953,7 +2002,7 @@ export function DailyPlanPage() {
 																							{gw.name}
 																						</span>
 																						{isWorking && (
-																							<Loader2 className="size-2.5 animate-spin text-emerald-300" />
+																							<Loader2 className="size-2.5 animate-spin text-emerald-700 dark:text-emerald-300" />
 																						)}
 																					</button>
 																				);
@@ -2004,7 +2053,7 @@ export function DailyPlanPage() {
 																				className="flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs text-foreground/90 hover:bg-fill-hover"
 																			>
 																				<span className="inline-flex min-w-0 items-center gap-1.5">
-																					<Folder className="size-3 shrink-0 text-sky-400" />
+																					<Folder className="size-3 shrink-0 text-sky-700 dark:text-sky-400" />
 																					<span className="truncate">
 																						{folder.name}
 																					</span>
@@ -2067,6 +2116,42 @@ export function DailyPlanPage() {
 
 													{/* Hover actions */}
 													<div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+														{target.view === "day" && !item.recurringId && (
+															<select
+																aria-label="设为周期任务"
+																value=""
+																onChange={(e) => {
+																	const frequency = e.target
+																		.value as RecurringFrequency;
+																	if (!frequency) return;
+																	void handleMakeRecurring(
+																		item,
+																		target.key,
+																		frequency,
+																	).then((marked) => {
+																		if (!marked) return;
+																		onUpdateItems((prev) =>
+																			prev.map((x) =>
+																				x.id === item.id
+																					? { ...x, ...marked }
+																					: x,
+																			),
+																		);
+																	});
+																}}
+																className="rounded border border-border/60 bg-background px-1 py-0.5 text-[10px] text-muted-foreground"
+															>
+																<option value="">设为周期</option>
+																{RECURRING_OPTIONS.map((option) => (
+																	<option
+																		key={option.value}
+																		value={option.value}
+																	>
+																		{option.label} · {RECURRING_DAYS} 天
+																	</option>
+																))}
+															</select>
+														)}
 														<select
 															aria-label="修改优先级"
 															value={item.priority}
@@ -2205,7 +2290,7 @@ export function DailyPlanPage() {
 						className={cn(
 							"inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors",
 							recurringOpen
-								? "border-sky-500/50 bg-sky-500/15 text-sky-300"
+								? "border-sky-500/50 bg-sky-500/15 text-sky-700 dark:text-sky-300"
 								: "border-border/60 bg-muted/30 text-foreground hover:bg-fill-hover",
 						)}
 					>
@@ -2278,7 +2363,7 @@ export function DailyPlanPage() {
 				<div className="shrink-0 border-b border-border/60 bg-muted/15 px-5 py-3">
 					<div className="mb-2.5 flex items-center justify-between">
 						<div className="flex items-center gap-2 text-xs font-semibold text-foreground">
-							<Repeat className="size-3.5 text-sky-400" />
+							<Repeat className="size-3.5 text-sky-700 dark:text-sky-400" />
 							<span>周期性任务管理（自动铺入未来每一天）</span>
 						</div>
 						<button
@@ -2409,7 +2494,7 @@ export function DailyPlanPage() {
 			{/* Optional Lark sync conflict banner */}
 			{syncConflict && (
 				<div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs">
-					<div className="min-w-0 flex-1 text-amber-200">
+					<div className="min-w-0 flex-1 text-amber-800 dark:text-amber-200">
 						飞书文档对应「{syncConflict.col === "plan" ? "计划" : "复盘"}
 						」格已有内容，请选择写入方式：
 						<span className="ml-1 text-muted-foreground">
@@ -2421,14 +2506,14 @@ export function DailyPlanPage() {
 						<button
 							type="button"
 							onClick={() => void handleSyncLark(syncConflict.col, "append")}
-							className="rounded bg-amber-500/20 px-2 py-1 text-amber-200 hover:bg-amber-500/30"
+							className="rounded bg-amber-500/20 px-2 py-1 text-amber-800 dark:text-amber-200 hover:bg-amber-500/30"
 						>
 							追加在后面
 						</button>
 						<button
 							type="button"
 							onClick={() => void handleSyncLark(syncConflict.col, "replace")}
-							className="rounded bg-red-500/20 px-2 py-1 text-red-200 hover:bg-red-500/30"
+							className="rounded bg-red-500/20 px-2 py-1 text-red-800 dark:text-red-200 hover:bg-red-500/30"
 						>
 							整格覆盖
 						</button>
@@ -2444,7 +2529,7 @@ export function DailyPlanPage() {
 			)}
 
 			{error && (
-				<div className="border-b border-red-500/30 bg-red-500/10 px-5 py-2 text-xs text-red-300">
+				<div className="border-b border-red-500/30 bg-red-500/10 px-5 py-2 text-xs text-red-700 dark:text-red-300">
 					{error}
 				</div>
 			)}
@@ -2514,7 +2599,7 @@ export function DailyPlanPage() {
 								<button
 									type="button"
 									onClick={handleCarryOver}
-									className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/20 px-2.5 py-1 font-medium text-amber-300 transition-colors hover:bg-amber-500/30"
+									className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-500/20 px-2.5 py-1 font-medium text-amber-700 dark:text-amber-300 transition-colors hover:bg-amber-500/30"
 								>
 									<span>一键顺延到今天</span>
 									<ArrowRight className="size-3" />
@@ -2527,8 +2612,7 @@ export function DailyPlanPage() {
 								<div className="flex items-center justify-between gap-3 rounded-lg border border-sky-500/30 bg-sky-500/8 px-3.5 py-2.5 text-xs">
 									<span className="text-foreground/90">
 										<b>{insights.longRunning.length}</b> 个目标已经连着排了 3
-										天以上，更像要做几周的项目。收进本周核心目标，今天只挑 3
-										个推进？
+										天以上，更像要做几周的项目。收进本周核心目标？
 									</span>
 									<button
 										type="button"
@@ -2541,7 +2625,7 @@ export function DailyPlanPage() {
 												"已收进本周核心目标",
 											)
 										}
-										className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-500/20 px-2.5 py-1 font-medium text-sky-300 transition-colors hover:bg-sky-500/30"
+										className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-500/20 px-2.5 py-1 font-medium text-sky-700 dark:text-sky-300 transition-colors hover:bg-sky-500/30"
 									>
 										<span>收进本周</span>
 										<ArrowRight className="size-3" />
@@ -2585,7 +2669,7 @@ export function DailyPlanPage() {
 									onClick={handleGenerateDayReview}
 									className="inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1 text-[11px] text-foreground/90 transition-colors hover:bg-fill-hover"
 								>
-									<Sparkles className="size-3 text-amber-400" />
+									<Sparkles className="size-3 text-amber-700 dark:text-amber-400" />
 									<span>一键生成复盘草稿</span>
 								</button>
 							</div>

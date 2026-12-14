@@ -14,7 +14,7 @@ export function GoalActivity({
 	const running = sessions.some((session) => session.running);
 	return (
 		<div
-			className="mt-0.5 truncate text-xs text-emerald-400"
+			className="mt-0.5 truncate text-xs text-emerald-700 dark:text-emerald-400"
 			title={sessions
 				.map((session) => `${session.workspace} · ${session.title}`)
 				.join("\n")}

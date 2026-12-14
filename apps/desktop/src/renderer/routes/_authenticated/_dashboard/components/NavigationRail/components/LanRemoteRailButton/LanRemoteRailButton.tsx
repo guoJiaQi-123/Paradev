@@ -127,7 +127,7 @@ export function LanRemoteRailButton() {
 
 				<div className="space-y-3 p-3">
 					{status?.error && (
-						<p className="rounded-md bg-red-500/10 px-2.5 py-1.5 text-red-400 text-xs">
+						<p className="rounded-md bg-red-500/10 px-2.5 py-1.5 text-red-700 dark:text-red-400 text-xs">
 							{status.error}
 						</p>
 					)}
@@ -197,7 +197,7 @@ export function LanRemoteRailButton() {
 								>
 									{copied ? (
 										<>
-											<Check className="size-3 text-emerald-400" />
+											<Check className="size-3 text-emerald-700 dark:text-emerald-400" />
 											<span>已复制</span>
 										</>
 									) : (

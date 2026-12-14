@@ -3,7 +3,6 @@ import type {
 	PlanItem,
 	PlanSessionLine,
 } from "renderer/components/DailyPlan/types";
-import { FOCUS } from "../../../../constants";
 
 type SlotState = "done" | "running" | "touched" | "todo";
 
@@ -31,7 +30,7 @@ function slotState(
 	return "todo";
 }
 
-/** One bar per goal of today, filled as it moves; dim bars are free focus slots. */
+/** One bar per goal of today, filled as it moves. */
 export function FocusMeter({
 	items,
 	activity,
@@ -42,24 +41,17 @@ export function FocusMeter({
 	const slots = items
 		.map((item) => ({ item, state: slotState(item, activity[item.id]) }))
 		.sort((a, b) => SLOT_ORDER.indexOf(a.state) - SLOT_ORDER.indexOf(b.state));
-	const free = Array.from(
-		{ length: Math.max(0, FOCUS - items.length) },
-		(_, index) => `free-${index}`,
-	);
+	if (slots.length === 0) return null;
 	return (
-		<div className="flex items-center gap-1" aria-hidden>
+		<div className="flex max-w-60 items-center gap-1" aria-hidden>
 			{slots.map(({ item, state }) => (
 				<span
 					key={item.id}
 					title={`${item.title} · ${SLOT_TEXT[state]}`}
-					className={cn("h-1.5 w-7 rounded-full", SLOT_CLASS[state])}
-				/>
-			))}
-			{free.map((key) => (
-				<span
-					key={key}
-					title="空位"
-					className="h-1.5 w-7 rounded-full bg-foreground/[0.08]"
+					className={cn(
+						"h-1.5 w-7 min-w-1.5 shrink rounded-full",
+						SLOT_CLASS[state],
+					)}
 				/>
 			))}
 		</div>

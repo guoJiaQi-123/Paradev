@@ -1,0 +1,1 @@
+export { WeekGoalChips } from "./WeekGoalChips";

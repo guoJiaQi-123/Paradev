@@ -190,23 +190,34 @@ export const PRIORITY_META: Record<
 > = {
 	P0: {
 		label: "P0 · 核心必做",
-		badgeClass: "bg-red-500/15 text-red-400 border-red-500/30",
+		badgeClass:
+			"bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/30",
 		dotClass: "bg-red-500",
 		borderClass: "border-l-red-500/70",
 	},
 	P1: {
 		label: "P1 · 重要推进",
-		badgeClass: "bg-amber-500/15 text-amber-400 border-amber-500/30",
+		badgeClass:
+			"bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/30",
 		dotClass: "bg-amber-500",
 		borderClass: "border-l-amber-400/70",
 	},
 	P2: {
 		label: "P2 · 顺手/探索",
-		badgeClass: "bg-emerald-500/15 text-emerald-400 border-emerald-500/30",
+		badgeClass:
+			"bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30",
 		dotClass: "bg-emerald-500",
 		borderClass: "border-l-emerald-500/70",
 	},
 };
+
+export const RECURRING_DAYS = 30;
+export const RECURRING_OPTIONS: { value: RecurringFrequency; label: string }[] =
+	[
+		{ value: "daily", label: "每天" },
+		{ value: "weekdays", label: "工作日" },
+		{ value: "weekly", label: "每周" },
+	];
 
 export function todayBeijing(): string {
 	const now = new Date(Date.now() + 8 * 3600 * 1000);

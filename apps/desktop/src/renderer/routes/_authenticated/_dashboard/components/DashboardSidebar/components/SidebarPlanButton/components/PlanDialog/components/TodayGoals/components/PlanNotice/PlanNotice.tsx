@@ -16,7 +16,7 @@ export function PlanNotice({
 				type="button"
 				disabled={disabled}
 				onClick={onClick}
-				className="shrink-0 rounded-md px-2 py-1 font-medium text-amber-300 transition-colors hover:bg-amber-500/15 disabled:opacity-50"
+				className="shrink-0 rounded-md px-2 py-1 font-medium text-amber-700 dark:text-amber-300 transition-colors hover:bg-amber-500/15 disabled:opacity-50"
 			>
 				{action}
 			</button>

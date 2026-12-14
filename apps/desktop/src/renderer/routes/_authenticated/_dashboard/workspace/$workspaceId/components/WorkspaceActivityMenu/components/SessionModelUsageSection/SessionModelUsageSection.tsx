@@ -286,7 +286,7 @@ export function SessionModelUsageSection({
 								<div className="text-[10px] text-muted-foreground/80">
 									预估费用
 								</div>
-								<div className="truncate font-mono text-[11px] font-medium text-emerald-400">
+								<div className="truncate font-mono text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
 									{formatUsd(summary.totalCostUsd)}
 								</div>
 							</div>
@@ -360,7 +360,7 @@ export function SessionModelUsageSection({
 												<span className="min-w-0 flex-1 truncate font-medium text-foreground/90">
 													{shortModelName(row.model)}
 												</span>
-												<span className="shrink-0 font-mono text-[10px] text-emerald-400/90">
+												<span className="shrink-0 font-mono text-[10px] text-emerald-700/90 dark:text-emerald-400/90">
 													{formatUsd(row.costUsd)}
 												</span>
 												<span className="shrink-0 font-mono text-[10px] text-muted-foreground/70">

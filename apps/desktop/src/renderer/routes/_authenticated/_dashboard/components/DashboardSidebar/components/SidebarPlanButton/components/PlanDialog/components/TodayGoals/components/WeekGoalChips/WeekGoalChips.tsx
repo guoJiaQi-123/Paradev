@@ -4,15 +4,13 @@ import type {
 	PlanSessionLine,
 } from "renderer/components/DailyPlan/types";
 
-/** The free focus slots of today, filled with one click from the week's open goals. */
-export function OpenSlots({
-	free,
+/** The week's open goals not yet on today; one click adds one to today. */
+export function WeekGoalChips({
 	projects,
 	activity,
 	disabled,
 	onPick,
 }: {
-	free: number;
 	projects: PlanItem[];
 	activity: Record<string, PlanSessionLine[]>;
 	disabled: boolean;
@@ -21,7 +19,7 @@ export function OpenSlots({
 	return (
 		<div className="space-y-2 rounded-lg border border-dashed border-border px-3 py-2.5">
 			<div className="text-xs text-muted-foreground">
-				还能再挑 {free} 个 · 从本周核心目标里选
+				从本周核心目标里挑 · 点一下加到今天
 			</div>
 			<div className="flex flex-wrap gap-1.5">
 				{projects.map((project) => (

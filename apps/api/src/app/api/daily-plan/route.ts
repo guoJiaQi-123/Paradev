@@ -268,6 +268,88 @@ function recurringLabel(frequency: RecurringFrequency): string {
 	return "周期 · 每天";
 }
 
+function parseFrequency(value?: string): RecurringFrequency {
+	return value === "weekdays" || value === "weekly" ? value : "daily";
+}
+
+function newRecurringRule(fields: {
+	priority: PlanPriority;
+	title: string;
+	notes?: string;
+	frequency: RecurringFrequency;
+	startDate: string;
+	days?: number;
+}): { rule: RecurringRule; dates: string[] } {
+	const days = Math.max(
+		1,
+		Math.min(365, Math.round(Number(fields.days ?? 30) || 30)),
+	);
+	const { dates, endDate } = expandRecurringDates(
+		fields.startDate,
+		days,
+		fields.frequency,
+	);
+	return {
+		rule: {
+			id: `rec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+			priority: fields.priority,
+			title: fields.title,
+			notes: fields.notes,
+			frequency: fields.frequency,
+			startDate: fields.startDate,
+			days,
+			endDate,
+			createdAt: new Date().toISOString(),
+		},
+		dates,
+	};
+}
+
+type GoalLinks = Pick<
+	PlanItem,
+	"workspaces" | "groups" | "workspaceId" | "workspaceName" | "projectName"
+>;
+
+async function placeRecurring(
+	rule: RecurringRule,
+	dates: string[],
+	links: GoalLinks,
+): Promise<number> {
+	const source = recurringLabel(rule.frequency);
+	const titleKey = rule.title.toLowerCase();
+	let createdCount = 0;
+	for (const targetDate of dates) {
+		const dayPath = dayPathOf(targetDate);
+		const rec =
+			(await readJsonFile<DayPlanRecord>(dayPath)) ??
+			emptyDayRecord(targetDate);
+		const exists = rec.items.some(
+			(it) =>
+				it.status !== "dropped" &&
+				(it.recurringId === rule.id ||
+					it.title.trim().toLowerCase() === titleKey),
+		);
+		if (exists) continue;
+		const item: PlanItem = {
+			id: `recitem-${rule.id}-${targetDate}`,
+			priority: rule.priority,
+			title: rule.title,
+			notes: rule.notes,
+			status: "todo",
+			source,
+			recurringId: rule.id,
+			...links,
+		};
+		await writeJsonAtomic(dayPath, {
+			...rec,
+			items: [...rec.items, item],
+			updatedAt: new Date().toISOString(),
+		});
+		createdCount += 1;
+	}
+	return createdCount;
+}
+
 async function readRecurringRules(): Promise<RecurringRule[]> {
 	const filePath = join(getPlanDataRoot(), "recurring.json");
 	const data = await readJsonFile<{ rules?: RecurringRule[] }>(filePath);
@@ -816,67 +898,77 @@ export async function POST(req: NextRequest) {
 			body.rule?.priority === "P2"
 				? body.rule.priority
 				: "P1";
-		const frequency: RecurringFrequency =
-			body.rule?.frequency === "weekdays" || body.rule?.frequency === "weekly"
-				? body.rule.frequency
-				: "daily";
 		const startDate =
 			body.rule?.startDate && isValidDateKey(body.rule.startDate)
 				? body.rule.startDate
 				: todayBeijing();
-		const days = Number(body.rule?.days ?? 30) || 30;
-		const { dates, endDate } = expandRecurringDates(startDate, days, frequency);
-		const nowIso = new Date().toISOString();
-		const rule: RecurringRule = {
-			id: `rec-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+		const { rule, dates } = newRecurringRule({
 			priority,
 			title,
 			notes: body.rule?.notes?.trim() || undefined,
-			frequency,
+			frequency: parseFrequency(body.rule?.frequency),
 			startDate,
-			days: Math.max(1, Math.min(365, Math.round(days))),
-			endDate,
-			createdAt: nowIso,
-		};
-
+			days: body.rule?.days,
+		});
 		const rules = await readRecurringRules();
 		await writeRecurringRules([rule, ...rules]);
-
-		const daysDir = join(getPlanDataRoot(), "days");
-		const srcLabel = recurringLabel(frequency);
-		let createdCount = 0;
-		for (const targetDate of dates) {
-			const dayPath = join(daysDir, `${targetDate}.json`);
-			const rec =
-				(await readJsonFile<DayPlanRecord>(dayPath)) ??
-				emptyDayRecord(targetDate);
-			const exists = rec.items.some(
-				(it) =>
-					it.status !== "dropped" &&
-					(it.recurringId === rule.id ||
-						it.title.trim().toLowerCase() === title.toLowerCase()),
-			);
-			if (exists) continue;
-			const item: PlanItem = {
-				id: `recitem-${rule.id}-${targetDate}`,
-				priority,
-				title,
-				notes: rule.notes,
-				status: "todo",
-				source: srcLabel,
-				recurringId: rule.id,
-			};
-			await writeJsonAtomic(dayPath, {
-				...rec,
-				items: [...rec.items, item],
-				updatedAt: nowIso,
-			});
-			createdCount += 1;
-		}
+		const createdCount = await placeRecurring(rule, dates, {});
 
 		return NextResponse.json({
 			ok: true,
 			rule,
+			createdCount,
+			totalDays: dates.length,
+		});
+	}
+
+	if (body.action === "make-recurring") {
+		const date =
+			body.date && isValidDateKey(body.date) ? body.date : todayBeijing();
+		const day = await readJsonFile<DayPlanRecord>(dayPathOf(date));
+		const goal = day?.items.find((item) => item.id === body.itemId);
+		if (!day || !goal) {
+			return NextResponse.json({ error: "Unknown goal" }, { status: 404 });
+		}
+		if (goal.recurringId) {
+			return NextResponse.json({ error: "Already recurring" }, { status: 409 });
+		}
+		const { rule, dates } = newRecurringRule({
+			priority: goal.priority,
+			title: goal.title.trim(),
+			notes: goal.notes?.trim() || undefined,
+			frequency: parseFrequency(body.rule?.frequency),
+			startDate: date,
+			days: body.rule?.days,
+		});
+		const rules = await readRecurringRules();
+		await writeRecurringRules([rule, ...rules]);
+		const savedDay: DayPlanRecord = {
+			...day,
+			items: day.items.map((item) =>
+				item.id === goal.id
+					? {
+							...item,
+							recurringId: rule.id,
+							source: recurringLabel(rule.frequency),
+						}
+					: item,
+			),
+			updatedAt: new Date().toISOString(),
+		};
+		await writeJsonAtomic(dayPathOf(date), savedDay);
+		const createdCount = await placeRecurring(rule, dates, {
+			workspaces: goal.workspaces,
+			groups: goal.groups,
+			workspaceId: goal.workspaceId,
+			workspaceName: goal.workspaceName,
+			projectName: goal.projectName,
+		});
+
+		return NextResponse.json({
+			ok: true,
+			rule,
+			day: savedDay,
 			createdCount,
 			totalDays: dates.length,
 		});
@@ -908,7 +1000,12 @@ export async function POST(req: NextRequest) {
 					const rec = await readJsonFile<DayPlanRecord>(dayPath);
 					if (!rec) continue;
 					const nextItems = rec.items.filter((it) => {
-						if (it.recurringId !== ruleId) return true;
+						if (
+							it.recurringId !== ruleId ||
+							!it.id.startsWith(`recitem-${ruleId}-`)
+						) {
+							return true;
+						}
 						// Keep already completed or in-progress items; remove untouched future todos
 						if (it.status === "done" || it.status === "in_progress") {
 							return true;

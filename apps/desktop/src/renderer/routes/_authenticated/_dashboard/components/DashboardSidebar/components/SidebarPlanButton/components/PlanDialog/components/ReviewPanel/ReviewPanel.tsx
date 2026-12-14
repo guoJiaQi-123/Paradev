@@ -45,7 +45,7 @@ export function ReviewPanel({
 						<div className="whitespace-pre-line text-xs leading-relaxed text-foreground/90">
 							{review}
 						</div>
-						<div className="text-[11px] text-emerald-400">
+						<div className="text-[11px] text-emerald-700 dark:text-emerald-400">
 							已保存，也写进了成长日志
 						</div>
 					</div>

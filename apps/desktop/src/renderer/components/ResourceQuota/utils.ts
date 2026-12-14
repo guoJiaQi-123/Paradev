@@ -114,13 +114,13 @@ export function parseMasoPills(text: string): ParsedMasoPills | null {
 export function pillColorClass(tone: MetricTone): string {
 	switch (tone) {
 		case "good":
-			return "bg-emerald-500/15 text-emerald-400 border-emerald-500/25";
+			return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/25";
 		case "info":
-			return "bg-sky-500/15 text-sky-400 border-sky-500/25";
+			return "bg-sky-500/15 text-sky-700 dark:text-sky-400 border-sky-500/25";
 		case "warn":
-			return "bg-amber-500/15 text-amber-400 border-amber-500/25";
+			return "bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-500/25";
 		case "danger":
-			return "bg-red-500/15 text-red-400 border-red-500/25";
+			return "bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/25";
 		default:
 			return "bg-muted/60 text-muted-foreground border-border/60";
 	}

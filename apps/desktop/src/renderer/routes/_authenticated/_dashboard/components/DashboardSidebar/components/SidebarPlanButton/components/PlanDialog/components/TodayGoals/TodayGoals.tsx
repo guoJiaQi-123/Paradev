@@ -1,17 +1,21 @@
 import { Button } from "@superset/ui/button";
 import type { TodayPlan } from "renderer/components/DailyPlan/hooks/useTodayPlan";
-import type { PlanItem } from "renderer/components/DailyPlan/types";
-import { FOCUS, SECTION_LABEL_CLASS } from "../../constants";
+import {
+	type PlanItem,
+	RECURRING_DAYS,
+	RECURRING_OPTIONS,
+} from "renderer/components/DailyPlan/types";
+import { SECTION_LABEL_CLASS } from "../../constants";
 import { FocusGoalCard } from "./components/FocusGoalCard";
-import { OpenSlots } from "./components/OpenSlots";
 import { PlanNotice } from "./components/PlanNotice";
 import { UnplannedWork } from "./components/UnplannedWork";
+import { WeekGoalChips } from "./components/WeekGoalChips";
 
 const isOpenGoal = (item: PlanItem) =>
 	item.status === "todo" || item.status === "in_progress";
 const titleKey = (item: PlanItem) => item.title.trim().toLowerCase();
 
-/** Today's goals with what ran on them, free slots to fill from the week, and work off the plan. */
+/** Today's goals with what ran on them, the week's goals to add, and work off the plan. */
 export function TodayGoals({
 	plan,
 	busy,
@@ -30,7 +34,6 @@ export function TodayGoals({
 	const uncarried = plan.carryOver.items.filter(
 		(item) => !onToday.has(titleKey(item)),
 	).length;
-	const freeSlots = Math.max(0, FOCUS - items.filter(isOpenGoal).length);
 	const candidates = plan.projects.filter(
 		(project) => isOpenGoal(project) && !onToday.has(titleKey(project)),
 	);
@@ -83,11 +86,20 @@ export function TodayGoals({
 								status: item.status === "done" ? "todo" : "done",
 							})
 						}
+						onMakeRecurring={(frequency) =>
+							void run(
+								{
+									action: "make-recurring",
+									itemId: item.id,
+									rule: { frequency, days: RECURRING_DAYS },
+								},
+								`「${item.title}」改成了周期任务，接下来 ${RECURRING_DAYS} 天按${RECURRING_OPTIONS.find((option) => option.value === frequency)?.label}排上`,
+							)
+						}
 					/>
 				))}
-				{freeSlots > 0 && candidates.length > 0 ? (
-					<OpenSlots
-						free={freeSlots}
+				{candidates.length > 0 ? (
+					<WeekGoalChips
 						projects={candidates}
 						activity={plan.activity.goals}
 						disabled={busy}

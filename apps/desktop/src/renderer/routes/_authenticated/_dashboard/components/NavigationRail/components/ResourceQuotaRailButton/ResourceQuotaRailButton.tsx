@@ -159,7 +159,7 @@ export function ResourceQuotaRailButton() {
 
 				<div className="max-h-[72vh] overflow-y-auto p-2.5">
 					{error && resources.length > 0 && (
-						<p className="mb-2 rounded-md bg-amber-500/10 px-2.5 py-1.5 text-amber-400 text-xs">
+						<p className="mb-2 rounded-md bg-amber-500/10 px-2.5 py-1.5 text-amber-700 dark:text-amber-400 text-xs">
 							{error}
 						</p>
 					)}

@@ -1,25 +1,37 @@
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuLabel,
+	DropdownMenuTrigger,
+} from "@superset/ui/dropdown-menu";
 import { cn } from "@superset/ui/utils";
-import { LuCheck } from "react-icons/lu";
+import { LuCheck, LuRepeat } from "react-icons/lu";
 import {
 	type PlanItem,
 	type PlanSessionLine,
 	PRIORITY_META,
+	RECURRING_DAYS,
+	RECURRING_OPTIONS,
+	type RecurringFrequency,
 	subtaskProgress,
 } from "renderer/components/DailyPlan/types";
 
 const SHOWN = 3;
 
-/** A goal of today: a done box, its priority, and the sessions its workspaces ran today. */
+/** A goal of today: a done box, its priority, the sessions its workspaces ran today, and a way to make it repeat. */
 export function FocusGoalCard({
 	item,
 	sessions = [],
 	disabled,
 	onToggleDone,
+	onMakeRecurring,
 }: {
 	item: PlanItem;
 	sessions?: PlanSessionLine[];
 	disabled: boolean;
 	onToggleDone: () => void;
+	onMakeRecurring: (frequency: RecurringFrequency) => void;
 }) {
 	const done = item.status === "done";
 	const priority = PRIORITY_META[item.priority];
@@ -35,7 +47,7 @@ export function FocusGoalCard({
 	return (
 		<div
 			className={cn(
-				"flex items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors",
+				"group flex items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors",
 				done
 					? "border-emerald-500/20 bg-emerald-500/[0.04]"
 					: "border-border/60",
@@ -83,6 +95,38 @@ export function FocusGoalCard({
 					>
 						{item.priority}
 					</span>
+					{item.recurringId ? (
+						<span
+							title={item.source || "周期任务"}
+							className="flex size-5 shrink-0 items-center justify-center text-sky-700 dark:text-sky-400"
+						>
+							<LuRepeat className="size-3" />
+						</span>
+					) : (
+						<DropdownMenu>
+							<DropdownMenuTrigger
+								disabled={disabled}
+								aria-label="设为周期任务"
+								title="设为周期任务"
+								className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 disabled:opacity-0"
+							>
+								<LuRepeat className="size-3" />
+							</DropdownMenuTrigger>
+							<DropdownMenuContent align="end" className="w-44">
+								<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
+									设为周期任务 · 之后 {RECURRING_DAYS} 天
+								</DropdownMenuLabel>
+								{RECURRING_OPTIONS.map((option) => (
+									<DropdownMenuItem
+										key={option.value}
+										onSelect={() => onMakeRecurring(option.value)}
+									>
+										{option.label}
+									</DropdownMenuItem>
+								))}
+							</DropdownMenuContent>
+						</DropdownMenu>
+					)}
 				</div>
 				{lines.length > 0 ? (
 					<ul className="mt-1.5 space-y-0.5">

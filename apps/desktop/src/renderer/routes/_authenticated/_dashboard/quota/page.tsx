@@ -62,7 +62,7 @@ function QuotaBoardPage() {
 							</span>
 						)}
 						{backgroundCollectorActive && (
-							<span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-400">
+							<span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-400">
 								后台 30s 自动采集
 							</span>
 						)}
@@ -136,7 +136,7 @@ function QuotaBoardPage() {
 
 			<div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
 				{error && resources.length > 0 && (
-					<p className="mb-3 rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-amber-400 text-xs">
+					<p className="mb-3 rounded-md border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-amber-700 dark:text-amber-400 text-xs">
 						{error}
 					</p>
 				)}

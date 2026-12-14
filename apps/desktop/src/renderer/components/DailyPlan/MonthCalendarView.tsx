@@ -120,7 +120,7 @@ export function MonthCalendarView({
 							</b>
 						</span>
 						<span>
-							完成率 <b className="text-emerald-400">{stats.rate}%</b>
+							完成率 <b className="text-emerald-700 dark:text-emerald-400">{stats.rate}%</b>
 						</span>
 						<span>
 							记录天数 <b className="text-foreground">{stats.activeDays}</b> 天
@@ -222,7 +222,7 @@ export function MonthCalendarView({
 											<span
 												className={cn(
 													"inline-flex items-center gap-1 font-mono text-xs font-medium",
-													isToday ? "text-emerald-400" : "text-foreground/90",
+													isToday ? "text-emerald-700 dark:text-emerald-400" : "text-foreground/90",
 												)}
 											>
 												{cell.dayNum}
@@ -235,7 +235,7 @@ export function MonthCalendarView({
 											<div className="flex items-center gap-1">
 												{s?.hasReview && (
 													<FileText
-														className="size-2.5 text-sky-400/80"
+														className="size-2.5 text-sky-700/80 dark:text-sky-400/80"
 														aria-label="已写复盘"
 													/>
 												)}

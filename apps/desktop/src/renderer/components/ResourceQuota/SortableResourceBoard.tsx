@@ -139,7 +139,7 @@ export function SortableResourceCard({
 					{item.stale && (
 						<span
 							title="缓存已过期，等待重新采集"
-							className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 text-[10px] text-amber-400"
+							className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1 py-0.5 text-[10px] text-amber-700 dark:text-amber-400"
 						>
 							<AlertTriangle className="size-2.5" />
 							<span>过期</span>
@@ -203,7 +203,7 @@ export function SortableResourceCard({
 			{!isCollapsed && (
 				<>
 					{item.problem && (
-						<p className="mt-1.5 truncate text-[11px] text-amber-400">
+						<p className="mt-1.5 truncate text-[11px] text-amber-700 dark:text-amber-400">
 							{item.problem}
 						</p>
 					)}

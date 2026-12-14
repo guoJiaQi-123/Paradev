@@ -110,9 +110,9 @@ export function QuotaTitleBarPills() {
 													"inline-flex shrink-0 items-center gap-1 whitespace-nowrap",
 													idx > 0 && "border-border/60 border-l pl-1.5",
 													segDanger
-														? "text-red-400"
+														? "text-red-700 dark:text-red-400"
 														: segWarn
-															? "text-amber-400"
+															? "text-amber-700 dark:text-amber-400"
 															: "text-foreground/90",
 												)}
 											>
@@ -194,7 +194,7 @@ export function QuotaTitleBarPills() {
 				</div>
 				<div className="max-h-[72vh] overflow-y-auto p-2.5">
 					{error && resources.length > 0 && (
-						<p className="mb-2 rounded-md bg-amber-500/10 px-2.5 py-1.5 text-amber-400 text-xs">
+						<p className="mb-2 rounded-md bg-amber-500/10 px-2.5 py-1.5 text-amber-700 dark:text-amber-400 text-xs">
 							{error}
 						</p>
 					)}
