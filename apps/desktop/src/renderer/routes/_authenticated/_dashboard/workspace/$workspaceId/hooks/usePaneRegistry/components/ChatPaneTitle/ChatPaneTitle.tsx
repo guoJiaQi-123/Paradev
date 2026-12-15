@@ -9,7 +9,16 @@ import {
 } from "@superset/ui/dropdown-menu";
 import { toast } from "@superset/ui/sonner";
 import { cn } from "@superset/ui/utils";
-import { ArrowLeft, ChevronDown, Copy, Pencil, Plus, Search } from "lucide-react";
+import { workspaceTrpc } from "@superset/workspace-client";
+import {
+	Archive,
+	ArrowLeft,
+	ChevronDown,
+	Copy,
+	Pencil,
+	Plus,
+	Search,
+} from "lucide-react";
 import {
 	type MouseEvent,
 	type ReactNode,
@@ -75,6 +84,10 @@ export function ChatPaneTitle({
 	const forkSource = useSurfaceForkSource(workspaceId, { kind: "chat", data });
 	const forkIntoChat = useForkChatIntoChat(context, workspaceId);
 	const agentId = data.agent?.id;
+	const archiveChat = workspaceTrpc.sessions.setMarks.useMutation({
+		onSuccess: () => context.actions.close(),
+		onError: () => toast.error("没能归档，主机可能需要更新"),
+	});
 
 	useEffect(
 		() => onOpenChatHistory(paneId, () => setHistoryOpen(true)),
@@ -207,6 +220,22 @@ export function ChatPaneTitle({
 											{data.sessionId}
 										</span>
 									</div>
+								</DropdownMenuItem>
+							)}
+							{data.sessionId && (
+								<DropdownMenuItem
+									onSelect={() => {
+										const sid = data.sessionId;
+										if (!sid) return;
+										archiveChat.mutate({
+											workspaceId,
+											sessionIds: [sid],
+											archived: true,
+										});
+									}}
+								>
+									<Archive />
+									<span>归档聊天</span>
 								</DropdownMenuItem>
 							)}
 							<DropdownMenuSeparator />

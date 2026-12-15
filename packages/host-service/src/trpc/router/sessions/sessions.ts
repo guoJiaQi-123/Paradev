@@ -2,6 +2,12 @@ import { presetForAcpHarness } from "@superset/chat/core";
 import { cursorSchema } from "@superset/chat/protocol";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import {
+	buildChatOverview,
+	chatKey,
+	chatMarks,
+	readFirstPrompts,
+} from "../../../chat-marks";
 import { protectedProcedure, queryProcedure, router } from "../../index";
 import { chatLaunchTarget, storedChatConfig } from "../agents/agents";
 import { seedDefaultsIfEmpty } from "../settings/agent-configs";
@@ -65,6 +71,53 @@ export const sessionsRouter = router({
 					limit: input.limit,
 				})
 				.filter((session) => presetForAcpHarness(session.harness));
+		}),
+	/** Every chat of the workspace, closed ones too, with the marks a person set. */
+	overview: protectedProcedure
+		.input(z.object({ workspaceId: z.string().uuid() }))
+		.query(({ ctx, input }) => {
+			requireSessionWorkspace(ctx, input.workspaceId);
+			const chat = requireChatRuntime(ctx);
+			const rows = chat.commands
+				.listSessions({ scopeId: input.workspaceId, limit: 200 })
+				.filter((session) => presetForAcpHarness(session.harness));
+			return buildChatOverview(
+				rows,
+				readFirstPrompts(
+					chat.db,
+					rows.map((row) => row.sessionId),
+				),
+				(key) => chatMarks.get(key),
+			);
+		}),
+	setMarks: protectedProcedure
+		.input(
+			z.object({
+				workspaceId: z.string().uuid(),
+				sessionIds: z.array(z.string().min(1)).min(1).max(200),
+				archived: z.boolean().optional(),
+				pinned: z.boolean().optional(),
+			}),
+		)
+		.mutation(({ ctx, input }) => {
+			requireSessionWorkspace(ctx, input.workspaceId);
+			const chat = requireChatRuntime(ctx);
+			const keys = input.sessionIds.flatMap((sessionId) => {
+				const row = chat.sessions.get(sessionId);
+				return row?.scopeId === input.workspaceId ? [chatKey(row)] : [];
+			});
+			if (
+				chatMarks.set(keys, {
+					archived: input.archived,
+					pinned: input.pinned,
+				})
+			) {
+				ctx.eventBus.broadcastChatSessionsChanged({
+					workspaceId: input.workspaceId,
+					occurredAt: Date.now(),
+				});
+			}
+			return { success: true };
 		}),
 	get: protectedProcedure.input(sessionInput).query(({ ctx, input }) => {
 		const { chat: _chat, ...result } = requireChatSession(

@@ -1,0 +1,1 @@
+export { WorkspaceChatsMenu } from "./WorkspaceChatsMenu";

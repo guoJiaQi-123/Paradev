@@ -29,6 +29,10 @@ export class PersistedMap<V> {
 		this.scheduleWrite();
 	}
 
+	delete(key: string): void {
+		if (this.load().delete(key)) this.scheduleWrite();
+	}
+
 	toObject(): Record<string, V> {
 		return Object.fromEntries(this.load());
 	}

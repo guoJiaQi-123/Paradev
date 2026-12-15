@@ -1,5 +1,5 @@
 import { Trans } from "@lingui/react/macro";
-import { useCallback } from "react";
+import { type ReactElement, useCallback } from "react";
 import { View } from "react-native";
 import ReorderableList, {
 	type ReorderableListReorderEvent,
@@ -18,6 +18,7 @@ interface SessionListProps {
 	onSelect: (terminalId: string) => void;
 	onReorder: (terminalIds: string[]) => void;
 	onClose: (row: TerminalRowData) => void;
+	footer?: ReactElement | null;
 }
 
 /**
@@ -31,6 +32,7 @@ export function SessionList({
 	onSelect,
 	onReorder,
 	onClose,
+	footer,
 }: SessionListProps) {
 	const handleReorder = useCallback(
 		({ from, to }: ReorderableListReorderEvent) => {
@@ -55,6 +57,7 @@ export function SessionList({
 			// grow lets the empty state center in the sheet; with rows present the
 			// content sizes normally.
 			contentContainerClassName="grow px-2 pb-8"
+			ListFooterComponent={footer ?? undefined}
 			ListEmptyComponent={
 				<View className="flex-1 items-center justify-center gap-1">
 					<Text className="text-muted-foreground text-sm">

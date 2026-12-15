@@ -54,6 +54,7 @@ import {
 	WorkspaceActivityMenu,
 } from "./components/WorkspaceActivityMenu";
 import { WorkspaceAgentEffects } from "./components/WorkspaceAgentEffects";
+import { WorkspaceChatsMenu } from "./components/WorkspaceChatsMenu";
 import { WorkspaceEmptyState } from "./components/WorkspaceEmptyState";
 import { WorkspaceMissingWorktreeState } from "./components/WorkspaceMissingWorktreeState";
 import { WorkspaceMoveBanner } from "./components/WorkspaceMoveBanner";
@@ -816,6 +817,11 @@ function WorkspaceContent() {
 											>
 												<CloudWorkspaceTabBarControls
 													workspaceId={workspaceId}
+												/>
+												<WorkspaceChatsMenu
+													workspaceId={workspaceId}
+													store={store}
+													linkedStores={linkedPaneStores}
 												/>
 												{activityMenu}
 												{isRightPaneAreaEnabled ? (
