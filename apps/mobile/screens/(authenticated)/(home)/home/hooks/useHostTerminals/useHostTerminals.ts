@@ -1,14 +1,17 @@
 import { presetForAnyHarness } from "@superset/chat/core";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
+import { AppState } from "react-native";
 import { getChatTransport } from "@/lib/chat";
 import {
 	getHostServiceClientByUrl,
 	hostServiceUrl,
 } from "@/lib/host-service/client";
+import { trackUnreadMarks } from "@/lib/unread-marks-sync";
 import { useTerminalSeenStore } from "@/screens/(authenticated)/stores/terminalSeenStore";
 import { ATTENTION_PRIORITY, type TerminalAttention } from "./attention";
 import { listOpenChats, type OpenChat } from "./utils/listOpenChats";
+import { hostSawChat, planSeenPush, type SeenBinding } from "./utils/seenMarks";
 
 export interface TerminalsHost {
 	organizationId: string;
@@ -69,6 +72,11 @@ async function fetchHostTerminals(hostUrl: string, workspaceId?: string) {
 			(): OpenChat[] => [],
 		),
 	]);
+	trackUnreadMarks(hostUrl, [
+		...listed.sessions.map((session) => session.workspaceId),
+		...bindings.map((binding) => binding.workspaceId),
+		...chats.map((chat) => chat.workspaceId),
+	]);
 	return { sessions: listed.sessions, bindings, chats };
 }
 
@@ -100,6 +108,45 @@ function chatAttention(
 
 // The host keeps no creation time for a chat; first sight keeps tabs still.
 const chatFirstSeenAt = new Map<string, number>();
+
+const seenMarksSent = new Map<string, number>();
+
+function pushSeenMarks(
+	hostUrl: string,
+	data: HostTerminalsData,
+	local: Readonly<Record<string, number>>,
+): void {
+	if (AppState.currentState !== "active") return;
+	const marks = planSeenPush({
+		bindings: data.bindings,
+		chats: data.chats,
+		local,
+		sent: seenMarksSent,
+	});
+	const byWorkspace = new Map<string, typeof marks>();
+	const workspaceOf = new Map(
+		data.bindings.map((binding) => [binding.terminalId, binding.workspaceId]),
+	);
+	for (const mark of marks) {
+		const workspaceId = workspaceOf.get(mark.terminalId);
+		if (!workspaceId) continue;
+		seenMarksSent.set(mark.terminalId, mark.at);
+		byWorkspace.set(workspaceId, [
+			...(byWorkspace.get(workspaceId) ?? []),
+			mark,
+		]);
+	}
+	for (const [workspaceId, workspaceMarks] of byWorkspace) {
+		getHostServiceClientByUrl(hostUrl)
+			.terminalAgents.markSeen.mutate({ workspaceId, marks: workspaceMarks })
+			.catch(() => {
+				for (const mark of workspaceMarks) {
+					if (seenMarksSent.get(mark.terminalId) === mark.at)
+						seenMarksSent.delete(mark.terminalId);
+				}
+			});
+	}
+}
 
 function attentionFromEvent(
 	lastEventType: string,
@@ -178,6 +225,15 @@ export function useHostsTerminals(
 		})),
 	});
 
+	useEffect(() => {
+		queries.forEach((query, index) => {
+			const host = online[index];
+			if (host && query.data) {
+				pushSeenMarks(host.hostUrl, query.data, terminalSeenAt);
+			}
+		});
+	}, [queries, online, terminalSeenAt]);
+
 	return useMemo(() => {
 		const terminalsByWorkspace = new Map<string, TerminalRowData[]>();
 		const attentionByWorkspace = new Map<string, TerminalAttention>();
@@ -189,6 +245,11 @@ export function useHostsTerminals(
 					binding,
 				]),
 			);
+			const chatBindings = new Map<string, SeenBinding>();
+			for (const binding of query.data?.bindings ?? []) {
+				if (binding.chatSessionId)
+					chatBindings.set(binding.chatSessionId, binding);
+			}
 			for (const session of query.data?.sessions ?? []) {
 				if (session.exited) continue;
 				const binding = bindingsByTerminal.get(session.terminalId);
@@ -196,7 +257,10 @@ export function useHostsTerminals(
 					? attentionFromEvent(
 							binding.lastEventType,
 							binding.lastEventAt,
-							terminalSeenAt[session.terminalId],
+							Math.max(
+								terminalSeenAt[session.terminalId] ?? 0,
+								binding.seenAt ?? 0,
+							),
 						)
 					: null;
 				const row: TerminalRowData = {
@@ -229,7 +293,12 @@ export function useHostsTerminals(
 			}
 			for (const chat of query.data?.chats ?? []) {
 				const agentId = presetForAnyHarness(chat.harness) ?? null;
-				const attention = chatAttention(chat, terminalSeenAt[chat.sessionId]);
+				const attention = chatAttention(
+					chat,
+					hostSawChat(chatBindings.get(chat.sessionId))
+						? chat.updatedAt
+						: terminalSeenAt[chat.sessionId],
+				);
 				let firstSeenAt = chatFirstSeenAt.get(chat.sessionId);
 				if (firstSeenAt === undefined) {
 					firstSeenAt = Date.now();

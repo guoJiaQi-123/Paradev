@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
 import { hostQueryFn } from "renderer/lib/hostQueryFn";
+import { syncSeenMarks } from "renderer/lib/seenMarksSync";
 import { useWorkspaceConnectionRefresh } from "../useWorkspaceConnectionRefresh";
 import { useWorkspaceEvent } from "../useWorkspaceEvent";
 import { useWorkspaceHostUrl } from "../useWorkspaceHostUrl";
@@ -48,10 +49,9 @@ export function useTerminalAgentBindings(
 		queryKey,
 		enabled,
 		queryFn: hostQueryFn(hostUrl, (url, { signal }) =>
-			getHostServiceClientByUrl(url).terminalAgents.listByWorkspace.query(
-				{ workspaceId },
-				{ signal },
-			),
+			getHostServiceClientByUrl(url)
+				.terminalAgents.listByWorkspace.query({ workspaceId }, { signal })
+				.then((rows) => syncSeenMarks(workspaceId, url, rows)),
 		),
 		staleTime: 30_000,
 	});

@@ -7,6 +7,7 @@ import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import type { HostDb } from "../../../db";
 import type { EventBus } from "../../../events";
+import { seenMarks, unreadMarks } from "../../../seen-marks";
 import { reconcileMissingTerminalSessions } from "../../../terminal/reaper/reaper";
 import {
 	createTerminalSessionInternal,
@@ -377,7 +378,7 @@ const MAX_AGENT_TRANSCRIPT_CHARS = 400_000;
 
 export const terminalAgentsRouter = router({
 	list: protectedProcedure.query(({ ctx }) => {
-		return ctx.terminalAgentStore.list();
+		return seenMarks.withSeenAt(ctx.terminalAgentStore.list());
 	}),
 
 	listByWorkspace: protectedProcedure
@@ -390,10 +391,56 @@ export const terminalAgentsRouter = router({
 		)
 		.query(({ ctx, input }) => {
 			const { workspaceId, agentId, definitionId } = input;
-			return ctx.terminalAgentStore.listByWorkspace(workspaceId, {
-				...(agentId ? { agentId } : {}),
-				...(definitionId ? { definitionId } : {}),
-			});
+			return seenMarks.withSeenAt(
+				ctx.terminalAgentStore.listByWorkspace(workspaceId, {
+					...(agentId ? { agentId } : {}),
+					...(definitionId ? { definitionId } : {}),
+				}),
+			);
+		}),
+
+	/** Records what a person saw on one device so their other devices agree. */
+	markSeen: protectedProcedure
+		.input(
+			z.object({
+				workspaceId: z.string(),
+				marks: z
+					.array(
+						z.object({
+							terminalId: z.string(),
+							at: z.number().finite().nonnegative(),
+						}),
+					)
+					.max(500),
+			}),
+		)
+		.mutation(({ ctx, input }) => {
+			if (seenMarks.mark(input.marks)) {
+				ctx.eventBus.broadcastAgentBindingsChanged({
+					workspaceId: input.workspaceId,
+					occurredAt: Date.now(),
+				});
+			}
+			return { success: true };
+		}),
+
+	/** Manual read and unread marks, so every device shows the same ones. */
+	listUnreadMarks: protectedProcedure.query(() => unreadMarks.list()),
+
+	setUnread: protectedProcedure
+		.input(z.object({ workspaceId: z.string(), unread: z.boolean() }))
+		.mutation(({ ctx, input }) => {
+			const { mark, changed } = unreadMarks.set(
+				input.workspaceId,
+				input.unread,
+			);
+			if (changed) {
+				ctx.eventBus.broadcastAgentBindingsChanged({
+					workspaceId: input.workspaceId,
+					occurredAt: Date.now(),
+				});
+			}
+			return mark;
 		}),
 
 	/**

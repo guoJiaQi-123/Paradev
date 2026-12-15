@@ -10,6 +10,7 @@ import {
 	type HostWorkspaceRow,
 	hostServiceUrl,
 } from "@/lib/host-service/client";
+import { trackUnreadMarks } from "@/lib/unread-marks-sync";
 
 import {
 	combineHostWorkspaces,
@@ -44,7 +45,15 @@ export interface UseHostsWorkspacesResult
 }
 
 const listWorkspaces = (hostUrl: string): Promise<HostWorkspaceRow[]> =>
-	getHostServiceClientByUrl(hostUrl).workspace.list.query();
+	getHostServiceClientByUrl(hostUrl)
+		.workspace.list.query()
+		.then((rows) => {
+			trackUnreadMarks(
+				hostUrl,
+				rows.map((row) => row.id),
+			);
+			return rows;
+		});
 
 /**
  * Workspaces served by each host's `workspace.list` over the relay. Only

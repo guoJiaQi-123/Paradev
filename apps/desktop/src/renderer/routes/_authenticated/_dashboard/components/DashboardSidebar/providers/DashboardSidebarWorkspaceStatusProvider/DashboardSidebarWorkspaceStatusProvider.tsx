@@ -24,6 +24,7 @@ import { deriveTerminalAgentStatus } from "renderer/hooks/host-service/useTermin
 import { getHostEventBus } from "renderer/lib/host-event-bus";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
 import { hostQueryFn } from "renderer/lib/hostQueryFn";
+import { syncSeenMarks } from "renderer/lib/seenMarksSync";
 import { deriveWorkspaceStatus } from "renderer/routes/_authenticated/_dashboard/utils/deriveWorkspaceStatus";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useNotificationStore } from "renderer/stores/notifications";
@@ -246,11 +247,11 @@ export function DashboardSidebarWorkspaceStatusProvider({
 			queryKey: getTerminalAgentBindingsQueryKey(target.workspaceId),
 			enabled: target.hostUrl !== null,
 			queryFn: hostQueryFn(target.hostUrl, (hostUrl) =>
-				getHostServiceClientByUrl(hostUrl).terminalAgents.listByWorkspace.query(
-					{
+				getHostServiceClientByUrl(hostUrl)
+					.terminalAgents.listByWorkspace.query({
 						workspaceId: target.workspaceId,
-					},
-				),
+					})
+					.then((rows) => syncSeenMarks(target.workspaceId, hostUrl, rows)),
 			),
 			// Lifecycle events invalidate for instant updates; the finite
 			// staleTime lets focus/remount refetches self-heal any staleness
