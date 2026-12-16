@@ -119,3 +119,30 @@ test("Change model is offered for a one-model agent when another agent can take 
 	expect(render(false)).toBeUndefined();
 	expect(render(true)).toBeDefined();
 });
+
+test("a model the agent gained since launch restarts the chat once it is idle", () => {
+	const onRestartWithModel = mock((_modelId: string) => {});
+	const setConfigOption = mock(() => Promise.resolve());
+	const hook = renderHook(
+		({ agentBusy }) =>
+			useFailureRecovery({
+				agentBusy,
+				blocked: false,
+				configOptions: [MODEL],
+				onRestartWithModel,
+				openModelPicker: () => {},
+				sendPrompt: () => {},
+				setConfigOption,
+			}),
+		{ initialProps: { agentBusy: true } },
+	);
+
+	act(() => hook.result.current.onSetConfigOption("model", "new"));
+	expect(onRestartWithModel).not.toHaveBeenCalled();
+	hook.rerender({ agentBusy: false });
+	expect(onRestartWithModel.mock.calls).toEqual([["new"]]);
+
+	act(() => hook.result.current.onSetConfigOption("model", "opus"));
+	expect(onRestartWithModel).toHaveBeenCalledTimes(1);
+	expect(setConfigOption).toHaveBeenCalledTimes(1);
+});

@@ -1,6 +1,6 @@
 import { CONTINUE_PROMPT } from "@superset/chat/core";
 import type { SessionConfigOption, UserContent } from "@superset/chat/protocol";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
 	AgentSignIn,
 	TurnFailureActions,
@@ -9,6 +9,7 @@ import type {
 const CONTINUE: UserContent[] = [{ type: "text", text: CONTINUE_PROMPT }];
 
 export function useFailureRecovery({
+	agentBusy = false,
 	blocked,
 	canSwitchAgent = false,
 	configOptions,
@@ -17,11 +18,14 @@ export function useFailureRecovery({
 	agentSignIn,
 	lastPrompt,
 	onRestartAndContinue,
+	onRestartWithModel,
 	onStartNewChat,
 	openModelPicker,
 	sendPrompt,
 	setConfigOption,
 }: {
+	/** A turn runs or prompts wait, so a restart now would lose work. */
+	agentBusy?: boolean;
 	blocked: boolean;
 	canSwitchAgent?: boolean;
 	configOptions: SessionConfigOption[] | undefined;
@@ -31,6 +35,8 @@ export function useFailureRecovery({
 	/** Resent after a restart for a sign-in: the agent never ran it. */
 	lastPrompt?: string;
 	onRestartAndContinue?: ((prompt: string) => Promise<boolean>) | undefined;
+	/** Relaunches the agent on a model it does not list yet. */
+	onRestartWithModel?: ((modelId: string) => void) | undefined;
 	onStartNewChat?: (() => Promise<boolean>) | undefined;
 	openModelPicker: () => void;
 	sendPrompt: (content: UserContent[]) => unknown;
@@ -41,6 +47,7 @@ export function useFailureRecovery({
 	) => Promise<void>;
 }) {
 	const continueAfterModelPick = useRef(false);
+	const modelForRestart = useRef<string | null>(null);
 	const [dismissed, setDismissedSet] = useState<ReadonlySet<string>>(
 		() => new Set(),
 	);
@@ -50,9 +57,19 @@ export function useFailureRecovery({
 
 	const onSetConfigOption = useCallback(
 		(configId: string, value: string) => {
-			const isModel =
-				configOptions?.find((option) => option.id === configId)?.category ===
-				"model";
+			const option = configOptions?.find((entry) => entry.id === configId);
+			const isModel = option?.category === "model";
+			if (isModel) modelForRestart.current = null;
+			if (
+				isModel &&
+				onRestartWithModel &&
+				!option.options.some((entry) => entry.id === value)
+			) {
+				continueAfterModelPick.current = false;
+				if (agentBusy) modelForRestart.current = value;
+				else onRestartWithModel(value);
+				return;
+			}
 			if (!isModel || !continueAfterModelPick.current) {
 				void setConfigOption(configId, value);
 				return;
@@ -63,8 +80,20 @@ export function useFailureRecovery({
 				() => undefined,
 			);
 		},
-		[setConfigOption, configOptions, continueTask],
+		[
+			setConfigOption,
+			configOptions,
+			continueTask,
+			onRestartWithModel,
+			agentBusy,
+		],
 	);
+	useEffect(() => {
+		const next = modelForRestart.current;
+		if (agentBusy || !next || !onRestartWithModel) return;
+		modelForRestart.current = null;
+		onRestartWithModel(next);
+	}, [agentBusy, onRestartWithModel]);
 	const onModelPickerOpenChange = useCallback((open: boolean) => {
 		if (!open) continueAfterModelPick.current = false;
 	}, []);

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { sessionModelCatalog } from "./session";
+import type { AgentModelCatalog } from "@superset/shared/agent-models";
+import { sessionModelCatalog, withDiscoveredModels } from "./session";
 
 test("active session options are scoped to their workspace and an empty list is authoritative", () => {
 	const session = {
@@ -30,4 +31,26 @@ test("active session options are scoped to their workspace and an empty list is 
 			"workspace-a",
 		)?.availability,
 	).toBe("unknown");
+});
+
+test("models the agent gained since it launched are offered as needing a restart", () => {
+	const live: AgentModelCatalog = {
+		models: [{ id: "old", label: "Old" }],
+		availability: "reported",
+	};
+	const discovered: AgentModelCatalog = {
+		models: [
+			{ id: "old", label: "Old" },
+			{ id: "new", label: "New" },
+		],
+		availability: "reported",
+	};
+	expect(withDiscoveredModels(live, discovered).models).toEqual([
+		{ id: "old", label: "Old" },
+		{ id: "new", label: "New", needsRestart: true },
+	]);
+	expect(withDiscoveredModels(live, live)).toBe(live);
+	expect(
+		withDiscoveredModels(live, { ...discovered, availability: "unknown" }),
+	).toBe(live);
 });

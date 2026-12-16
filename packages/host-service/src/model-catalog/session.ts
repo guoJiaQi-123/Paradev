@@ -28,3 +28,17 @@ export function sessionModelCatalog(
 		availability: models ? "reported" : "unknown",
 	};
 }
+
+/** A live session lists only the models its agent knew when it started. */
+export function withDiscoveredModels(
+	live: AgentModelCatalog,
+	discovered: AgentModelCatalog,
+): AgentModelCatalog {
+	if (discovered.availability !== "reported") return live;
+	const known = new Set(live.models.map((model) => model.id));
+	const added = discovered.models
+		.filter((model) => !known.has(model.id))
+		.map((model) => ({ ...model, needsRestart: true }));
+	if (!added.length) return live;
+	return { ...live, models: [...live.models, ...added] };
+}

@@ -101,6 +101,7 @@ import { escapeBack } from "./utils/escapeBack";
 import { settledToolCalls } from "./utils/settledToolCalls";
 import { setupEnvironmentId } from "./utils/setupEnvironmentLink";
 import { subagentsInTurn } from "./utils/subagentsInTurn";
+import { withRestartModels } from "./utils/withRestartModels";
 
 const RESUME_FOLLOW_PX = 24;
 const NO_COMMANDS: AvailableCommand[] = [];
@@ -128,6 +129,7 @@ export function SessionView({
 	sessionAccount,
 	onEditMessage,
 	onRestartAndContinue,
+	onRestartWithModel,
 	onSessionGone,
 	onStartNewChat,
 	onUserPrompt,
@@ -182,6 +184,8 @@ export function SessionView({
 	onEditMessage?: (request: ChatEditRequest) => void;
 	/** Restarts the agent and sends `prompt` once it is back. */
 	onRestartAndContinue?: (prompt: string) => Promise<boolean>;
+	/** Restarts the agent on a model it only learns about on its next launch. */
+	onRestartWithModel?: (modelId: string) => void;
 	/** Takes prompts the host refused because the chat's agent is gone; false leaves them to the composer. */
 	onSessionGone?: (prompts: UserContent[][]) => boolean;
 	/** Resolves false when the new chat could not be started. */
@@ -433,6 +437,16 @@ export function SessionView({
 					),
 			},
 		[agentSwitch, agentLabel],
+	);
+	const composerConfigOptions = useMemo(
+		() =>
+			withRestartModels(
+				sessionState?.configOptions ?? NO_CONFIG_OPTIONS,
+				agentSwitch?.agents.find(
+					(choice) => choice.presetId === agentSwitch.currentPresetId,
+				)?.models,
+			),
+		[sessionState?.configOptions, agentSwitch],
 	);
 	const {
 		cancelTurn,
@@ -724,6 +738,7 @@ export function SessionView({
 		useAgentSignIn(presetId);
 	const { failureActions, onSetConfigOption, onModelPickerOpenChange } =
 		useFailureRecovery({
+			agentBusy: runningTurnId !== null || outbox.length > 0,
 			blocked:
 				!loaded ||
 				booting ||
@@ -738,6 +753,7 @@ export function SessionView({
 			agentSignIn,
 			lastPrompt: unrunPrompt(timeline),
 			onRestartAndContinue,
+			onRestartWithModel,
 			onStartNewChat,
 			openModelPicker,
 			sendPrompt,
@@ -909,7 +925,7 @@ export function SessionView({
 					sessionId={client.sessionId}
 					agentSwitcher={agentSwitcher}
 					availableCommands={sessionState?.availableCommands ?? NO_COMMANDS}
-					configOptions={sessionState?.configOptions ?? NO_CONFIG_OPTIONS}
+					configOptions={composerConfigOptions}
 					onSetConfigOption={onSetConfigOption}
 					onModelPickerOpenChange={onModelPickerOpenChange}
 					modes={sessionState?.availableModes}

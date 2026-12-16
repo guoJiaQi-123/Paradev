@@ -54,7 +54,9 @@ export class ModelCatalogCache {
 	async get(
 		key: string,
 		load: () => Promise<AgentModelCatalog>,
+		refresh = false,
 	): Promise<AgentModelCatalog> {
+		if (refresh) return this.startLoad(key, load);
 		const hit = this.entries.get(key);
 		if (hit && hit.expiresAt > this.now()) return hit.catalog;
 		if (hit && hit.catalog.availability === "reported") {

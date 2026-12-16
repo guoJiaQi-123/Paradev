@@ -25,6 +25,8 @@ export type CatalogModel = {
 	metadata?: ModelMetadata;
 	/** Effort levels the agent reported for this model. Absent means unknown. */
 	efforts?: CatalogEffort[];
+	/** The agent gained this model after the chat started, so picking it restarts the chat. */
+	needsRestart?: boolean;
 };
 
 export type AgentModelCatalog = {

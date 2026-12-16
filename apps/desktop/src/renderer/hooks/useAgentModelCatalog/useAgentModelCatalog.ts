@@ -7,7 +7,7 @@ import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
 
 const freshFor = (query: { state: { data?: AgentModelCatalog } }) =>
-	query.state.data?.availability === "reported" ? 10 * 60_000 : 0;
+	query.state.data?.availability === "reported" ? 30_000 : 0;
 
 type Surface = "chat" | "terminal";
 type Agent = {
@@ -60,14 +60,22 @@ export function useAgentModelCatalog(
 			matchedSessionId,
 		];
 	};
-	const queryFn = (agent: Agent) => () =>
-		getHostServiceClientByUrl(hostUrl as string).agents.models.query({
+	const queryFn = (agent: Agent) => () => {
+		const sessionId =
+			agent.presetId === session?.presetId ? session?.id : undefined;
+		// A first load takes the host's cached list, so the picker fills at once.
+		const refresh =
+			sessionId !== undefined ||
+			queryClient.getQueryData(queryKey(agent)) !== undefined;
+		return getHostServiceClientByUrl(hostUrl as string).agents.models.query({
 			agent: agent.id,
 			surface: agent.surface ?? surface,
 			workspaceId,
 			projectId,
-			sessionId: agent.presetId === session?.presetId ? session?.id : undefined,
+			sessionId,
+			refresh,
 		});
+	};
 	const queries = useQueries({
 		queries: agents.map((agent) => ({
 			queryKey: queryKey(agent),

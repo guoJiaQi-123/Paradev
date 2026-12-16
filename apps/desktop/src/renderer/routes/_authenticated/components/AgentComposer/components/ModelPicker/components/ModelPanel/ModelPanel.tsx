@@ -108,6 +108,9 @@ export function ModelPanel({
 				...(option.id === agentSwitcher?.defaultOptionId
 					? { hint: agent?.defaultModelLabel }
 					: {}),
+				...(option.needsRestart === true
+					? { hint: t({ message: "Restart and resume" }) }
+					: {}),
 				presetId,
 			}));
 		}

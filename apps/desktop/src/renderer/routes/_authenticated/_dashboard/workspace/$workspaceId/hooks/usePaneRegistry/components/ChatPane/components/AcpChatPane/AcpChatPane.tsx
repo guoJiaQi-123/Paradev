@@ -233,6 +233,7 @@ export function AcpChatPane({
 			mounted.current = false;
 		};
 	}, []);
+	const modelAfterRestart = useRef<string | null>(null);
 	const start = useCallback(
 		async (
 			resumeHarness: string,
@@ -247,6 +248,9 @@ export function AcpChatPane({
 				const startModeId = resume
 					? modeId
 					: freshStartMode(modeId, savedModeId);
+				const pickedModelId = modelAfterRestart.current;
+				modelAfterRestart.current = null;
+				const startModelId = pickedModelId ?? modelId;
 				const commandId = crypto.randomUUID();
 				const createdId = await sharedChatCreate(
 					createKey,
@@ -259,7 +263,7 @@ export function AcpChatPane({
 										workspaceId,
 										harness: resumeHarness,
 										terminalId,
-										...(modelId ? { modelId } : {}),
+										...(startModelId ? { modelId: startModelId } : {}),
 										...(effortId ? { effortId } : {}),
 										...(startModeId ? { modeId: startModeId } : {}),
 										...(resume ? {} : { rememberSelections: true }),
@@ -593,6 +597,37 @@ export function AcpChatPane({
 			t,
 		],
 	);
+	const restartWithModel = useCallback(
+		async (nextModelId: string) => {
+			if (!harness || !sessionId || recoveryInFlight.current) return;
+			recoveryInFlight.current = true;
+			modelAfterRestart.current = nextModelId;
+			try {
+				const { prompts } = await wiring.transport.getQueue({ sessionId });
+				await wiring.transport.closeSession({ sessionId });
+				if (!mounted.current) return;
+				onRestoreQueuedPrompts(
+					prompts.map((prompt) => prompt.fullContent ?? prompt.content),
+				);
+				const restarted = await start(harness, agentSessionId, true);
+				if (!restarted) modelAfterRestart.current = null;
+			} catch (error) {
+				recoveryInFlight.current = false;
+				modelAfterRestart.current = null;
+				console.warn("[acp-chat] could not restart for the model", error);
+				toast.error(t({ message: "Couldn't stop the chat" }));
+			}
+		},
+		[
+			harness,
+			sessionId,
+			agentSessionId,
+			start,
+			wiring.transport,
+			onRestoreQueuedPrompts,
+			t,
+		],
+	);
 	const continueAfterRestart = useRef<string | null>(null);
 	useEffect(() => {
 		if (continuedInTerminal) continueAfterRestart.current = null;
@@ -894,6 +929,7 @@ export function AcpChatPane({
 			onFork={fork}
 			onEditMessage={onRewound ? onEditMessage : undefined}
 			onRestartAndContinue={harness ? restartAndContinue : undefined}
+			onRestartWithModel={harness ? restartWithModel : undefined}
 			onSessionGone={sessionGone.onSessionGone}
 			onStartNewChat={harness ? startNewChat : undefined}
 			onUserPrompt={agent ? () => saveLastChatAgent(agent.id) : undefined}

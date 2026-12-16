@@ -237,6 +237,7 @@ export async function discoverAgentModels(
 		surface: "chat" | "terminal";
 		workspaceId?: string;
 		projectId?: string;
+		refresh?: boolean;
 	},
 ): Promise<AgentModelCatalog> {
 	const config = resolveHostAgentConfig(db, input.agent);
@@ -256,37 +257,41 @@ export async function discoverAgentModels(
 
 	try {
 		refreshModelMetadata();
-		const catalog = await cache.get(fastKey, async () => {
-			const signal = AbortSignal.timeout(DISCOVERY_DEADLINE_MS);
-			try {
-				const ctx = await abortable(
-					context(
-						db,
-						input.agent,
-						input.surface,
-						input.workspaceId,
-						input.projectId,
+		const catalog = await cache.get(
+			fastKey,
+			async () => {
+				const signal = AbortSignal.timeout(DISCOVERY_DEADLINE_MS);
+				try {
+					const ctx = await abortable(
+						context(
+							db,
+							input.agent,
+							input.surface,
+							input.workspaceId,
+							input.projectId,
+							signal,
+						),
 						signal,
-					),
-					signal,
-				);
-				presetId = ctx.presetId;
-				const found = await discover(db, ctx, input.surface, signal);
-				return {
-					...found,
-					models: withoutDefaultAlias(uniqueModels(found.models)),
-					availability: "reported",
-				};
-			} catch (error) {
-				if (!(error instanceof NoModelListing))
-					console.warn("[model-discovery] failed", {
-						agent: input.agent,
-						surface: input.surface,
-						error,
-					});
-				return bundledCatalog(presetId);
-			}
-		});
+					);
+					presetId = ctx.presetId;
+					const found = await discover(db, ctx, input.surface, signal);
+					return {
+						...found,
+						models: withoutDefaultAlias(uniqueModels(found.models)),
+						availability: "reported",
+					};
+				} catch (error) {
+					if (!(error instanceof NoModelListing))
+						console.warn("[model-discovery] failed", {
+							agent: input.agent,
+							surface: input.surface,
+							error,
+						});
+					return bundledCatalog(presetId);
+				}
+			},
+			input.refresh,
+		);
 		const resolvedPresetId =
 			input.surface === "chat"
 				? chatLaunchPresetId(config)

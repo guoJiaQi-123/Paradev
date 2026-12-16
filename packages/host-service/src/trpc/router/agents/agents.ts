@@ -39,7 +39,10 @@ import {
 } from "../../../model-catalog/catalog";
 import { refreshModelMetadata } from "../../../model-catalog/metadata";
 import { reportedEfforts } from "../../../model-catalog/reported";
-import { sessionModelCatalog } from "../../../model-catalog/session";
+import {
+	sessionModelCatalog,
+	withDiscoveredModels,
+} from "../../../model-catalog/session";
 import { createTerminalSessionInternal } from "../../../terminal/terminal";
 import type {
 	TerminalAgentBinding,
@@ -909,9 +912,11 @@ export const agentsRouter = router({
 				workspaceId: z.string().optional(),
 				projectId: z.string().optional(),
 				sessionId: z.string().optional(),
+				/** Probe the agent again instead of answering from the cached catalog. */
+				refresh: z.boolean().optional(),
 			}),
 		)
-		.query(({ ctx, input }) => {
+		.query(async ({ ctx, input }) => {
 			if (input.sessionId) {
 				const catalog = sessionModelCatalog(
 					ctx.runtime.chat?.().live.get(input.sessionId) ?? null,
@@ -923,7 +928,11 @@ export const agentsRouter = router({
 						message: "Chat session is not active in this workspace",
 					});
 				refreshModelMetadata();
-				return catalog;
+				if (!input.refresh) return catalog;
+				return withDiscoveredModels(
+					catalog,
+					await discoverAgentModels(ctx.db, input),
+				);
 			}
 			return discoverAgentModels(ctx.db, input);
 		}),
