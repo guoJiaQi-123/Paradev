@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "streamdown/styles.css";
+@import "katex/dist/katex.min.css";
 @import "../../../../packages/ui/src/motion.css";
 @import "../../../../packages/ui/src/components/overflow-fade/fade-edge.css";
 

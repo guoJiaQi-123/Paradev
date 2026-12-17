@@ -2,9 +2,17 @@ import { fenceState } from "@superset/chat/core";
 import { cn } from "@superset/ui/utils";
 import type { ComponentProps, FunctionComponent, JSX, ReactNode } from "react";
 import { createElement, memo, useMemo } from "react";
-import type { Components, ExtraProps, StreamdownProps } from "streamdown";
+import rehypeKatex from "rehype-katex";
+import remarkMath from "remark-math";
+import type {
+	Components,
+	ExtraProps,
+	PluginConfig,
+	StreamdownProps,
+} from "streamdown";
 import { defaultRemarkPlugins, Streamdown } from "streamdown";
 import { TABLE_CLASSNAME, TABLE_SCROLLER_CLASSNAME } from "./constants";
+import { remarkProseDollars } from "./utils/proseDollars";
 import { separateOrderedLists } from "./utils/separateOrderedLists";
 
 /**
@@ -124,6 +132,22 @@ export const chatMarkdownComponents = {
 // shows a half-written link as "label [blocked]" until its URL closes.
 const REMEND_OPTIONS = { linkMode: "text-only" } as const;
 
+// KaTeX also writes the formula as MathML, which copies and searches as a
+// second copy of the same text, so only its HTML is rendered.
+const PLUGINS: PluginConfig = {
+	math: {
+		name: "katex",
+		type: "math",
+		remarkPlugin: {
+			plugins: [
+				[remarkMath, { singleDollarTextMath: true }],
+				remarkProseDollars,
+			],
+		},
+		rehypePlugin: [rehypeKatex, { output: "html", throwOnError: false }],
+	},
+};
+
 /** For the root that opens a message: nothing above it to make room for. */
 export const chatMarkdownFirstBlock = "[&>:first-child]:pt-0";
 
@@ -174,6 +198,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 			linkSafety={{ enabled: false }}
 			mode="streaming"
 			parseIncompleteMarkdown={!complete}
+			plugins={PLUGINS}
 			remarkPlugins={mergedRemarkPlugins}
 			remend={REMEND_OPTIONS}
 		>

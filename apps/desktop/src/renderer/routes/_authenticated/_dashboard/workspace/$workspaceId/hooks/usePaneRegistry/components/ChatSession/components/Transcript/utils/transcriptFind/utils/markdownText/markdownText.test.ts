@@ -8,3 +8,9 @@ test("keeps Markdown block boundaries while retaining inline text and code", () 
 		),
 	).toBe("Heading\nFirst item\nsecond item\nconst n = 1;");
 });
+
+test("leaves out formula source, which the reader sees as glyphs", () => {
+	expect(markdownText("PPL is **$e^{loss}$** here\n\n$$a + b$$")).toBe(
+		"PPL is  here\n",
+	);
+});

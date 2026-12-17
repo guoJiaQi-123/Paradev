@@ -20,6 +20,25 @@ describe("ChatMarkdown", () => {
 			'href="https://example.com/"',
 		);
 	});
+
+	test("renders a formula written between single or double dollars", () => {
+		const inline = render("PPL is $e^{loss}$ here");
+		expect(inline).toContain("katex");
+		expect(inline).not.toContain("e^{loss}");
+		expect(render("$$\na + b\n$$")).toContain("katex-display");
+		expect(render("$$a + b$$")).toContain("katex");
+	});
+
+	test("writes no MathML copy of a formula, which would double its text", () => {
+		expect(render("$a + b$")).not.toContain("<math");
+	});
+
+	test("leaves a lone dollar in prose alone", () => {
+		const html = render("export PATH=$PATH and $HOME stay text");
+		expect(html).toContain("$PATH");
+		expect(html).toContain("$HOME");
+		expect(html).not.toContain("katex");
+	});
 });
 
 describe("the code fence gate", () => {
