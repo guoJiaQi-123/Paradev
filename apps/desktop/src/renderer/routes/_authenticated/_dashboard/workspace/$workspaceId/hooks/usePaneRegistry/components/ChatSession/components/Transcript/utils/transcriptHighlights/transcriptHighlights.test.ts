@@ -24,6 +24,16 @@ describe("textRanges", () => {
 		const root = mount("<p>wor</p><p>ld</p>");
 		expect(textRanges(root, "world")).toEqual([]);
 	});
+
+	test("reaches the shadow tree a code fence renders into", () => {
+		const root = mount("<div><code-fence></code-fence></div>");
+		const host = root.querySelector("code-fence");
+		if (!host) throw new Error("missing host");
+		host.attachShadow({ mode: "open" }).innerHTML = "<pre>hello world</pre>";
+		expect(textRanges(root, "world").map((range) => range.toString())).toEqual([
+			"world",
+		]);
+	});
 });
 
 describe("collectHighlights", () => {
@@ -41,6 +51,19 @@ describe("collectHighlights", () => {
 		expect(plan.ranges).toHaveLength(3);
 		expect(plan.current?.endContainer.textContent).toBe("world two");
 		expect(plan.currentElement?.getAttribute("data-find-item")).toBe("a");
+	});
+
+	test("reports the shadow tree a hit sits in, so it can be styled", () => {
+		const root = mount(
+			'<div data-find-item="a"><code-fence></code-fence></div>',
+		);
+		const host = root.querySelector("code-fence");
+		if (!host) throw new Error("missing host");
+		const tree = host.attachShadow({ mode: "open" });
+		tree.innerHTML = "<pre>hello world</pre>";
+		const plan = collectHighlights(root, "world", null);
+		expect(plan.ranges).toHaveLength(1);
+		expect(plan.shadowRoots).toEqual([tree]);
 	});
 
 	test("clamps to the last rendered hit when the data counted more", () => {

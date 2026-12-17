@@ -13,6 +13,11 @@ import {
 import { useDebouncedValue } from "renderer/hooks/useDebouncedValue";
 import { useHotkey } from "renderer/hotkeys";
 import { usePaneHotkeyEnabled } from "renderer/routes/_authenticated/_dashboard/hooks/usePaneHotkeyEnabled";
+import {
+	type ClippedScroll,
+	restoreClipped,
+	revealClipped,
+} from "../../utils/revealClipped";
 import { rowElement } from "../../utils/rowElement";
 import { toolTitleText } from "../../utils/toolTitle";
 import {
@@ -186,6 +191,7 @@ export function useTranscriptFind({
 	const currentIndexRef = useRef(currentIndex);
 	currentIndexRef.current = currentIndex;
 	const revealRef = useRef<Reveal | null>(null);
+	const clippedRef = useRef<ClippedScroll[]>([]);
 
 	const goTo = useCallback(
 		(index: number) => {
@@ -336,9 +342,12 @@ export function useTranscriptFind({
 				!sameMatch(reveal.match, currentMatch)
 			)
 				return;
-			const hit = plan.current?.getBoundingClientRect();
-			if (hit && hit.height > 0) {
-				revealRect(viewport, hit, true);
+			const range = plan.current;
+			const hit = range?.getBoundingClientRect();
+			if (range && hit && hit.height > 0) {
+				restoreClipped(clippedRef.current);
+				clippedRef.current = revealClipped(range, viewport, REVEAL_MARGIN_PX);
+				revealRect(viewport, range.getBoundingClientRect(), true);
 			} else {
 				const row = rowElement(viewport, reveal.messageId);
 				if (row) revealRect(viewport, row.getBoundingClientRect(), false);
@@ -357,6 +366,8 @@ export function useTranscriptFind({
 		return () => {
 			observer.disconnect();
 			if (frame !== 0) cancelAnimationFrame(frame);
+			restoreClipped(clippedRef.current);
+			clippedRef.current = [];
 			clearHighlights();
 		};
 	}, [isOpen, viewport, needle, currentMatch, jumps]);
