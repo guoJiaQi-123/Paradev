@@ -586,6 +586,7 @@ function startAdapter(
 		| "requestTimeoutMs"
 		| "clientApprovalModes"
 		| "shellPollMs"
+		| "idleSnapshotMs"
 		| "backgroundDetailIntervalMs"
 		| "startupTimeoutMs"
 		| "startOptionsGraceMs"
@@ -1187,6 +1188,38 @@ describe("AcpAdapter", () => {
 				text: "MCP server github failed to start",
 			},
 		]);
+		await adapter.dispose();
+	});
+
+	it("journals a reply that goes quiet while its turn waits", async () => {
+		const agent = new FakeAcpAgent();
+		agent.holdPrompts = true;
+		const { adapter, events } = startAdapter(
+			agent,
+			undefined,
+			{},
+			{ idleSnapshotMs: 1 },
+		);
+		await flush();
+		adapter.prompt([{ type: "text", text: "watch the job" }]);
+		await flush();
+		agent.notify("sess-1", {
+			sessionUpdate: "agent_message_chunk",
+			messageId: "m1",
+			content: { type: "text", text: "I check again in 30 minutes." },
+		});
+		await flush();
+		expect(itemsOf(events).map(textOf)).not.toContain(
+			"I check again in 30 minutes.",
+		);
+
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		const reply = itemsOf(events).at(-1);
+		expect(reply).toMatchObject({
+			kind: "agent_message",
+			text: "I check again in 30 minutes.",
+		});
+		expect(reply).not.toHaveProperty("completedAtMs");
 		await adapter.dispose();
 	});
 

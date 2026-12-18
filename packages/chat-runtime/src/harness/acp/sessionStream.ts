@@ -48,6 +48,7 @@ type OpenText = {
 	attachments: ItemAttachment[];
 	turnId: string;
 	startedAtMs: number;
+	saved: string | null;
 	model?: string;
 	from?: "parent";
 };
@@ -69,10 +70,12 @@ export type SessionStreamOptions = {
 	nextStartMs: () => number;
 	now: () => number;
 	mintId: () => string;
+	idleSnapshotMs?: number;
 };
 
 export class SessionStream {
 	private open: OpenText | null = null;
+	private idleSnapshot: ReturnType<typeof setTimeout> | null = null;
 	private readonly messages = new Map<
 		string,
 		{
@@ -110,6 +113,7 @@ export class SessionStream {
 	}
 
 	discardOpen(): void {
+		this.cancelSnapshot();
 		this.open = null;
 	}
 
@@ -236,6 +240,7 @@ export class SessionStream {
 	}
 
 	flush(): void {
+		this.cancelSnapshot();
 		if (!this.open) return;
 		const open = this.open;
 		this.open = null;
@@ -301,6 +306,7 @@ export class SessionStream {
 		}
 		if (kind !== "user_message") {
 			this.options.emitTextDelta(open.itemId, chunk);
+			this.armSnapshot();
 			return;
 		}
 		if (this.options.streamUserMessages)
@@ -334,6 +340,7 @@ export class SessionStream {
 			attachments: [...(flushed?.attachments ?? [])],
 			turnId,
 			startedAtMs: flushed?.startedAtMs ?? this.options.nextStartMs(),
+			saved: flushed?.shown ?? null,
 			...(kind === "agent_message"
 				? { model: flushed?.model ?? this.options.defaultModel?.() }
 				: {}),
@@ -342,8 +349,10 @@ export class SessionStream {
 		this.open = next;
 		if (kind === "agent_message") {
 			if (next.shown !== null) this.emitText(next, "open");
-		} else if (kind !== "user_message" || this.options.streamUserMessages)
+		} else if (kind !== "user_message" || this.options.streamUserMessages) {
 			this.emit(this.textItem(next, "open"), turnId);
+			next.saved = next.text;
+		}
 		return next;
 	}
 
@@ -353,14 +362,45 @@ export class SessionStream {
 			if (!visible.trim()) return;
 			open.shown = "";
 			this.emit(this.textItem(open, "open"), open.turnId);
+			open.saved = "";
 		}
 		if (!visible.startsWith(open.shown)) {
 			this.emitText(open, "open");
 			return;
 		}
-		if (visible.length > open.shown.length)
+		if (visible.length > open.shown.length) {
 			this.options.emitTextDelta(open.itemId, visible.slice(open.shown.length));
+			this.armSnapshot();
+		}
 		open.shown = visible;
+	}
+
+	/**
+	 * A delta reaches only the clients that listen at that moment. An agent that
+	 * waits, such as on a long sleep tool, must leave its text in the journal.
+	 */
+	private armSnapshot(): void {
+		const delay = this.options.idleSnapshotMs;
+		if (delay === undefined) return;
+		this.cancelSnapshot();
+		const timer = setTimeout(() => {
+			this.idleSnapshot = null;
+			const open = this.open;
+			if (!open || open.kind === "user_message") return;
+			const text =
+				open.kind === "agent_message" ? (open.shown ?? "") : open.text;
+			if (text === open.saved) return;
+			this.emit(this.textItem(open, "open"), open.turnId);
+			open.saved = text;
+		}, delay);
+		timer.unref?.();
+		this.idleSnapshot = timer;
+	}
+
+	private cancelSnapshot(): void {
+		if (!this.idleSnapshot) return;
+		clearTimeout(this.idleSnapshot);
+		this.idleSnapshot = null;
 	}
 
 	private emitText(open: OpenText, state: "open" | "flushed"): void {
@@ -371,6 +411,7 @@ export class SessionStream {
 			open.shown = text;
 		}
 		this.emit(this.textItem(open, state), open.turnId);
+		open.saved = open.kind === "agent_message" ? (open.shown ?? "") : open.text;
 	}
 
 	private handleMessage(

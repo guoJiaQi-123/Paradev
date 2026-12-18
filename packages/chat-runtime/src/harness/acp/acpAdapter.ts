@@ -238,6 +238,7 @@ const EXIT_PLAN_AUTO = "exit-plan-auto";
 const EXIT_PLAN_BYPASS = "exit-plan-bypass";
 const QUESTION_FIELD_ID = "answer";
 const SHELL_POLL_MS = 2000;
+const IDLE_SNAPSHOT_MS = 2000;
 const JSON_RPC_INVALID_REQUEST = -32600;
 const JSON_RPC_INVALID_PARAMS = -32602;
 const CLIENT_APPROVAL_MODES = [
@@ -274,6 +275,7 @@ export type AcpAdapterOptions = SpawnAcpOptions & {
 	forkAtMessage?: boolean;
 	protocolVersion?: number;
 	shellPollMs?: number;
+	idleSnapshotMs?: number;
 	startupTimeoutMs?: number;
 	requestTimeoutMs?: number;
 	startOptionsGraceMs?: number;
@@ -570,6 +572,7 @@ export class AcpAdapter implements HarnessAdapter {
 			nextStartMs: () => this.nextStartMs(),
 			now: () => this.now(),
 			mintId: () => this.mintId(),
+			idleSnapshotMs: options.idleSnapshotMs ?? IDLE_SNAPSHOT_MS,
 		});
 		this.backgroundTasks = new BackgroundTasks(
 			(tasks) => {
@@ -2117,6 +2120,7 @@ export class AcpAdapter implements HarnessAdapter {
 			nextStartMs: () => this.nextStartMs(),
 			now: () => this.now(),
 			mintId: () => this.mintId(),
+			idleSnapshotMs: this.options.idleSnapshotMs ?? IDLE_SNAPSHOT_MS,
 		});
 		const run: SubagentRun = {
 			item,
