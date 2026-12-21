@@ -527,6 +527,8 @@ export class AcpAdapter implements HarnessAdapter {
 	private configOptions: SessionConfigOption[] = [];
 	private booleanConfigIds = new Set<string>();
 	private unavailableStartModel: string | undefined;
+	private startModelPicks: ChatSelections = {};
+	private modelReload: Promise<void> | null = null;
 	private modelSetSinceStart = false;
 	private picksBeforeContextReset: ChatSelections | null = null;
 	/** The picks a context reset is setting again; a newer user pick removes its field. */
@@ -1379,6 +1381,13 @@ export class AcpAdapter implements HarnessAdapter {
 
 	private async runTurn(content: UserContent[]): Promise<void> {
 		if (!this.client || !this.sessionId) return;
+		if (this.unavailableStartModel && !this.listsModels()) {
+			this.modelReload ??= this.reloadForModels().finally(() => {
+				this.modelReload = null;
+			});
+			await this.modelReload;
+			if (this.disposed || !this.client || !this.sessionId) return;
+		}
 		this.refused = null;
 		const turnId = this.mintId();
 		this.emitTurn({
@@ -2508,10 +2517,13 @@ export class AcpAdapter implements HarnessAdapter {
 		resumed: boolean,
 	): void {
 		const modeId = this.startModeId(startOptions, resumed);
-		const wanted: ChatSelections = {
+		this.startModelPicks = {
 			...(startOptions.modelId ? { modelId: startOptions.modelId } : {}),
 			...(startOptions.effortId ? { effortId: startOptions.effortId } : {}),
 			...(startOptions.fast ? { fast: startOptions.fast } : {}),
+		};
+		const wanted: ChatSelections = {
+			...this.startModelPicks,
 			...(modeId && !this.options.clientApprovalModes ? { modeId } : {}),
 		};
 		const configured: Promise<ChatSelections> =
@@ -2558,6 +2570,48 @@ export class AcpAdapter implements HarnessAdapter {
 				...(takenMode ? { modeId: takenMode } : {}),
 			});
 		});
+	}
+
+	private listsModels(): boolean {
+		return this.configOptions.some(
+			(option) => selectionCategoryOf(option) === "model",
+		);
+	}
+
+	/** An agent that could not get its models at start lists none. A new load can list them. */
+	private async reloadForModels(): Promise<void> {
+		const client = this.client;
+		const sessionId = this.sessionId;
+		if (!client || !sessionId) return;
+		const v2 = this.negotiatedVersion >= 2;
+		this.replaying = true;
+		this.quietReplay = true;
+		try {
+			const response = await client.request(
+				v2 ? "session/resume" : "session/load",
+				{
+					sessionId,
+					cwd: this.cwd,
+					mcpServers: [],
+					...(v2 ? { replayFrom: { type: "start" } } : {}),
+				},
+				this.options.startupTimeoutMs ?? STARTUP_TIMEOUT_MS,
+			);
+			this.handleConfigOptions(response);
+		} catch (error) {
+			console.warn(
+				"[acp] could not load the session again to list models",
+				error,
+			);
+			return;
+		} finally {
+			this.main.discardOpen();
+			this.replaying = false;
+			this.quietReplay = false;
+		}
+		if (!this.listsModels()) return;
+		const taken = await this.applyConfigSelections(this.startModelPicks);
+		if (taken.modelId) this.unavailableStartModel = undefined;
 	}
 
 	/** The start model, effort and mode the agent took. */

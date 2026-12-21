@@ -7887,6 +7887,88 @@ it("does not prompt a default model when the requested model is unavailable", as
 	await adapter.dispose();
 });
 
+describe("an agent that listed no model when the session opened", () => {
+	const mode = {
+		id: "mode",
+		name: "Mode",
+		category: "mode",
+		currentValue: "default",
+		options: [{ value: "default", name: "Default" }],
+	};
+	const model = {
+		id: "model",
+		name: "Model",
+		category: "model",
+		currentValue: "other",
+		options: [
+			{ value: "other", name: "Other" },
+			{ value: "wanted", name: "Wanted" },
+		],
+	};
+
+	function startWithoutModels() {
+		const agent = new FakeAcpAgent();
+		agent.protocolVersion = 1;
+		agent.loadConfigOptions = [mode];
+		return { agent, ...startAdapter(agent, "sess-1", { modelId: "wanted" }) };
+	}
+
+	it("loads the session again and sets the model before the prompt", async () => {
+		const { agent, adapter, events } = startWithoutModels();
+		await flush(40);
+		agent.replayUpdates = [
+			{
+				sessionUpdate: "user_message_chunk",
+				content: { type: "text", text: "old question" },
+			},
+			{ sessionUpdate: "config_option_update", configOptions: [mode, model] },
+		];
+		const before = events.length;
+		adapter.prompt([{ type: "text", text: "hello" }]);
+		await flush(40);
+		const methods = agent.sent.map((frame) => frame.method);
+		expect(methods.filter((method) => method === "session/load")).toHaveLength(
+			2,
+		);
+		expect(
+			agent.sent.find((frame) => frame.method === "session/set_config_option")
+				?.params,
+		).toMatchObject({ configId: "model", value: "wanted" });
+		expect(methods.indexOf("session/set_config_option")).toBeLessThan(
+			methods.indexOf("session/prompt"),
+		);
+		const after = events.slice(before);
+		expect(JSON.stringify(after)).not.toContain("old question");
+		expect(
+			after.some(
+				(event) => event.kind === "turn" && event.turn.error !== undefined,
+			),
+		).toBe(false);
+		await adapter.dispose();
+	});
+
+	it("fails the turn when the new load still lists no model", async () => {
+		const { agent, adapter, events } = startWithoutModels();
+		await flush(40);
+		adapter.prompt([{ type: "text", text: "hello" }]);
+		await flush(40);
+		expect(
+			agent.sent.filter((frame) => frame.method === "session/load"),
+		).toHaveLength(2);
+		expect(agent.sent.some((frame) => frame.method === "session/prompt")).toBe(
+			false,
+		);
+		expect(
+			events.some(
+				(event) =>
+					event.kind === "turn" &&
+					event.turn.error?.kind === "model_unavailable",
+			),
+		).toBe(true);
+		await adapter.dispose();
+	});
+});
+
 it("keeps a model chosen while the start selections were still pending", async () => {
 	const agent = new FakeAcpAgent();
 	agent.newSessionConfigOptions = [
