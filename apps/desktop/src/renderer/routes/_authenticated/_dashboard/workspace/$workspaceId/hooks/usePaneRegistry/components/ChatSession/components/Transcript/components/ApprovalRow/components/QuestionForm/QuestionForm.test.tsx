@@ -106,3 +106,38 @@ test("keeps answers and the open page when the chat unmounts and mounts again", 
 		again.getByRole("button", { name: /Red/ }).getAttribute("aria-pressed"),
 	).toBe("true");
 });
+
+const titledForm: NonNullable<ApprovalRequest["form"]> = {
+	message: "The agent has a question.",
+	fields: [
+		{
+			id: "q1",
+			input: "single",
+			title: "Which base should the daily run follow?",
+			options: [{ value: "1", label: "The stable one" }],
+		},
+		{
+			id: "q1_other",
+			input: "text",
+			title: "Other",
+			description: "Optional free-form answer to: Which base…",
+		},
+	],
+};
+
+test("shows the question of an agent that sends only a title, on one page", () => {
+	const view = render(
+		<QuestionForm
+			form={titledForm}
+			item={{ ...item, form: titledForm }}
+			onRespond={() => {}}
+		/>,
+	);
+	expect(
+		view.getByText("Which base should the daily run follow?"),
+	).toBeDefined();
+	expect(view.queryByText("The agent has a question.")).toBeNull();
+	expect(view.queryByText(/Optional free-form answer to/)).toBeNull();
+	expect(view.queryByRole("button", { name: "Next" })).toBeNull();
+	expect(view.getByRole("button", { name: /Submit/ })).toBeDefined();
+});

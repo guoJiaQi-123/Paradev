@@ -176,6 +176,9 @@ export function QuestionForm({
 	};
 
 	const choices = page ? choicesFor(page.field) : [];
+	// An agent that sends no description puts its question in the title.
+	const asked = page?.field.description ?? page?.field.title ?? form.message;
+	const heading = page?.field.description ? page.field.title : undefined;
 
 	const onKeyDown = (event: KeyboardEvent<HTMLFieldSetElement>) => {
 		if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -226,7 +229,7 @@ export function QuestionForm({
 			<div className="flex items-center gap-2 text-xs">
 				<MessageCircleQuestion className="size-3.5 shrink-0 text-muted-foreground" />
 				<span className="min-w-0 flex-1 truncate font-medium uppercase tracking-wider text-muted-foreground">
-					{page?.field.title ?? <Trans>Question</Trans>}
+					{heading ?? <Trans>Question</Trans>}
 					{page?.field.required && (
 						<span className="ml-1.5 normal-case tracking-normal text-muted-foreground/70">
 							<Trans>Required</Trans>
@@ -251,7 +254,7 @@ export function QuestionForm({
 						setValues((current) => ({ ...current, [fieldId]: text }))
 					}
 					page={page}
-					question={page.field.description ?? form.message}
+					question={asked}
 					values={values}
 				/>
 			) : (

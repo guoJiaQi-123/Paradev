@@ -7,11 +7,19 @@ export type QuestionPage = {
 	other?: FormField;
 };
 
+/** Claude names the free-text field of a question `_custom`, agy `_other`. */
+const OTHER_SUFFIXES = ["_custom", "_other"];
+
 export function questionPages(fields: readonly FormField[]): QuestionPage[] {
 	const pages: QuestionPage[] = [];
 	for (const field of fields) {
 		const previous = pages.at(-1);
-		if (previous && field.id === `${previous.field.id}_custom`) {
+		const other =
+			previous !== undefined &&
+			OTHER_SUFFIXES.some(
+				(suffix) => field.id === `${previous.field.id}${suffix}`,
+			);
+		if (previous && other) {
 			previous.other = field;
 			continue;
 		}

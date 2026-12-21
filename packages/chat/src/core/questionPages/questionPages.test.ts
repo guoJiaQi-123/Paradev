@@ -25,6 +25,13 @@ describe("questionPages", () => {
 		]);
 	});
 
+	it("pairs the `_other` field agy sends, as it does `_custom`", () => {
+		const pages = questionPages([choice("q1"), text("q1_other")]);
+		expect(pages.map((page) => [page.field.id, page.other?.id])).toEqual([
+			["q1", "q1_other"],
+		]);
+	});
+
 	it("keeps a generic text field on its own page", () => {
 		const pages = questionPages([choice("priority"), text("notes")]);
 		expect(pages.map((page) => [page.field.id, page.other?.id])).toEqual([
