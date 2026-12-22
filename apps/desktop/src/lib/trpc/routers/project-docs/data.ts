@@ -109,3 +109,26 @@ export async function collectPages(
 		pages++;
 	}
 }
+
+/**
+ * The server's list of all documents leaves out every report of some spaces,
+ * so a space that counts more than the list holds is read on its own.
+ */
+export async function addUnlistedDocs(
+	documents: ProjectDocsItem[],
+	spaces: ProjectDocsSpace[],
+	fetchSpaceDocs: (spaceId: string) => Promise<ProjectDocsItem[]>,
+): Promise<ProjectDocsItem[]> {
+	const listed = new Map<string, number>();
+	for (const doc of documents)
+		listed.set(doc.projectId, (listed.get(doc.projectId) ?? 0) + 1);
+	const found = await Promise.all(
+		spaces
+			.filter((space) => space.documentCount > (listed.get(space.id) ?? 0))
+			.map((space) => fetchSpaceDocs(space.id).catch(() => [])),
+	);
+	const byId = new Map(
+		[...documents, ...found.flat()].map((doc) => [doc.id, doc]),
+	);
+	return [...byId.values()];
+}

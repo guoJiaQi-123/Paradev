@@ -7,6 +7,7 @@ import { z } from "zod";
 import { publicProcedure, router } from "../..";
 import { checkHtml } from "./check-html";
 import {
+	addUnlistedDocs,
 	asPage,
 	collectPages,
 	docSchema,
@@ -101,14 +102,19 @@ function invalidateLists() {
 	docsCache = null;
 }
 
-async function fetchAll(tool: string, guess: number) {
+async function fetchAll(
+	tool: string,
+	guess: number,
+	filter: { space?: string } = {},
+) {
 	return collectPages(
 		async (cursor) =>
 			asPage(
-				await callTool(
-					tool,
-					cursor ? { limit: PAGE_LIMIT, cursor } : { limit: PAGE_LIMIT },
-				),
+				await callTool(tool, {
+					...filter,
+					limit: PAGE_LIMIT,
+					...(cursor ? { cursor } : {}),
+				}),
 			),
 		guess,
 	);
@@ -131,9 +137,21 @@ async function loadDocs(force?: boolean) {
 	if (!force && docsCache && Date.now() - docsCache.at < LIST_TTL_MS)
 		return docsCache;
 	return shared("docs", async () => {
-		const { items, pages } = await fetchAll("documents_list", docPagesGuess);
+		const [{ items, pages }, spaces] = await Promise.all([
+			fetchAll("documents_list", docPagesGuess),
+			loadSpaces(force).catch(() => null),
+		]);
 		docPagesGuess = pages;
 		const parsed = parseRows(docSchema, items);
+		parsed.items = await addUnlistedDocs(
+			parsed.items,
+			spaces?.items ?? [],
+			async (space) =>
+				parseRows(
+					docSchema,
+					(await fetchAll("documents_list", 1, { space })).items,
+				).items,
+		);
 		parsed.items.sort(
 			(a, b) => Date.parse(b.updatedAt || "0") - Date.parse(a.updatedAt || "0"),
 		);

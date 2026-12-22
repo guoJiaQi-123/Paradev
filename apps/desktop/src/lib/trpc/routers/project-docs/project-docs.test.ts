@@ -3,7 +3,14 @@ import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { checkHtml } from "./check-html";
-import { collectPages, docSchema, type Page, parseRows } from "./data";
+import {
+	addUnlistedDocs,
+	collectPages,
+	docSchema,
+	type Page,
+	parseRows,
+	spaceSchema,
+} from "./data";
 import { createDocsStore } from "./store";
 
 /** A server whose cursor is the next page number, like the Miaoda app's. */
@@ -165,4 +172,34 @@ describe("docs store", () => {
 			documents: doc,
 		});
 	});
+});
+
+test("reports the full list leaves out are read from their own space", async () => {
+	const docs = (space: string, ...ids: string[]) =>
+		parseRows(
+			docSchema,
+			ids.map((id) => ({ id, projectId: space })),
+		).items;
+	const { items: spaces } = parseRows(spaceSchema, [
+		{ id: "whole", name: "whole", documentCount: 1 },
+		{ id: "unlisted", name: "unlisted", documentCount: 2 },
+		{ id: "partly", name: "partly", documentCount: 2 },
+		{ id: "unreachable", name: "unreachable", documentCount: 1 },
+	]);
+	const asked: string[] = [];
+
+	const all = await addUnlistedDocs(
+		[...docs("whole", "a"), ...docs("partly", "b")],
+		spaces,
+		async (space) => {
+			asked.push(space);
+			if (space === "unreachable") throw new Error("offline");
+			return space === "partly"
+				? docs("partly", "b", "c")
+				: docs("unlisted", "d", "e");
+		},
+	);
+
+	expect(asked).toEqual(["unlisted", "partly", "unreachable"]);
+	expect(all.map((doc) => doc.id).sort()).toEqual(["a", "b", "c", "d", "e"]);
 });
