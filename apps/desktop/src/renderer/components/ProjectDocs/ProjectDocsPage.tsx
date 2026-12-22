@@ -62,6 +62,7 @@ import {
 	type DocTreeNode,
 } from "./buildDocTree";
 import { LinkedDocStatus } from "./components/LinkedDocStatus";
+import { SpaceRow } from "./components/SpaceRow";
 
 // Spaces | report tree | preview, in percent; double-clicking a divider restores this.
 const DEFAULT_LAYOUT = [18, 24, 58];
@@ -798,58 +799,19 @@ export function ProjectDocsPage({ link }: { link: ProjectDocsLink }) {
 												<span>正在加载项目空间…</span>
 											</div>
 										)}
-										{visibleSpaces.map((space) => {
-											const active = isActiveSpace(space);
-											return (
-												<button
-													key={space.id}
-													type="button"
-													onClick={() => {
-														setSelectedSpace(space.id);
-														setSelectedDocId(null);
-													}}
-													title={
-														space.description
-															? `${space.name}\n${space.description}`
-															: space.name
-													}
-													aria-current={active ? "true" : undefined}
-													className={cn(
-														"flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors",
-														active
-															? "bg-accent text-foreground"
-															: "hover:bg-muted/60",
-													)}
-												>
-													<LuFolder
-														className={cn(
-															"mt-0.5 size-3.5 shrink-0",
-															active
-																? "text-highlight"
-																: "text-muted-foreground",
-														)}
-													/>
-													<div className="flex min-w-0 flex-1 flex-col">
-														<span
-															className={cn(
-																"truncate text-xs",
-																active && "font-medium",
-															)}
-														>
-															{space.name}
-														</span>
-														{space.description && (
-															<span className="truncate text-[11px] text-muted-foreground">
-																{space.description}
-															</span>
-														)}
-													</div>
-													<span className="mt-0.5 shrink-0 text-[11px] text-muted-foreground tabular-nums">
-														{space.documentCount}
-													</span>
-												</button>
-											);
-										})}
+										{visibleSpaces.map((space) => (
+											<SpaceRow
+												key={space.id}
+												name={space.name}
+												description={space.description}
+												documentCount={space.documentCount}
+												active={isActiveSpace(space)}
+												onSelect={() => {
+													setSelectedSpace(space.id);
+													setSelectedDocId(null);
+												}}
+											/>
+										))}
 										{!spacesQuery.isLoading && visibleSpaces.length === 0 && (
 											<p className="py-6 text-center text-[11px] text-muted-foreground">
 												{spaceFilter.trim()
