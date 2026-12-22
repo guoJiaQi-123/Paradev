@@ -143,7 +143,7 @@ describe("agentConfigsRouter", () => {
 				"--fork",
 				"{sessionId}",
 			]);
-			for (const presetId of ["amp", "gemini", "copilot", "cursor-agent"]) {
+			for (const presetId of ["amp", "agy", "copilot", "cursor-agent"]) {
 				expect(getPresetById(presetId)?.forkArgs).toEqual([]);
 			}
 		});

@@ -99,13 +99,13 @@ import {
 	LuUsers,
 	LuX,
 } from "react-icons/lu";
-import { AgentModelSelect } from "renderer/components/AgentModelSelect";
 import { CommentBody } from "renderer/components/CommentBody";
 import { useHostProjects } from "renderer/hooks/host-projects/useHostProjects";
 import { useAgentChoices } from "renderer/hooks/useAgentChoices";
 import { useAgentModelCatalog } from "renderer/hooks/useAgentModelCatalog";
 import { useModelDisplay } from "renderer/hooks/useModelDisplay";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
+import { AgentModelSelect } from "./components/AgentModelSelect";
 import { useHostUrlResolver } from "./DiscussionRoomsSync";
 import { IssueList, StanceChips } from "./IssueList";
 import { useOpenRoomChats } from "./openRoomChats";

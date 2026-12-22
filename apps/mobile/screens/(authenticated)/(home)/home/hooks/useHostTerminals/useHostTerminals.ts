@@ -2,6 +2,8 @@ import { presetForAnyHarness } from "@superset/chat/core";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { AppState } from "react-native";
+import { useIsScreenVisible } from "@/hooks/useIsScreenVisible";
+import { useSameMap } from "@/hooks/useSameMap";
 import { getChatTransport } from "@/lib/chat";
 import {
 	getHostServiceClientByUrl,
@@ -10,6 +12,10 @@ import {
 import { trackUnreadMarks } from "@/lib/unread-marks-sync";
 import { useTerminalSeenStore } from "@/screens/(authenticated)/stores/terminalSeenStore";
 import { ATTENTION_PRIORITY, type TerminalAttention } from "./attention";
+import {
+	getHostTerminalsQueryKey,
+	hostTerminalsQueryOptions,
+} from "./utils/hostTerminalsQuery";
 import { listOpenChats, type OpenChat } from "./utils/listOpenChats";
 import { hostSawChat, planSeenPush, type SeenBinding } from "./utils/seenMarks";
 
@@ -17,12 +23,7 @@ export interface TerminalsHost {
 	organizationId: string;
 	machineId: string;
 	isOnline: boolean;
-	/**
-	 * Poll cadence override. Session marks on a list can be lazier than the
-	 * tab strip of an open workspace — and the query key is shared, so when a
-	 * workspace screen also observes this host, its faster interval wins for
-	 * as long as it is open.
-	 */
+	/** Poll cadence override. */
 	refetchIntervalMs?: number;
 	/** Lists only this workspace's chats, as desktop does for an open workspace. */
 	workspaceId?: string;
@@ -49,17 +50,6 @@ export interface TerminalRowData {
 	attention: TerminalAttention | null;
 	/** Set on chat rows: a finished chat resumes its agent session when opened. */
 	chat?: { live: boolean; harness: string; harnessSessionId: string | null };
-}
-
-const TERMINALS_REFETCH_INTERVAL_MS = 5_000;
-
-export function getHostTerminalsQueryKey(
-	machineId: string | null,
-	workspaceId?: string,
-) {
-	return workspaceId
-		? (["host-terminals", "list", machineId, workspaceId] as const)
-		: (["host-terminals", "list", machineId] as const);
 }
 
 async function fetchHostTerminals(hostUrl: string, workspaceId?: string) {
@@ -190,9 +180,11 @@ export interface UseHostTerminalsResult {
  */
 export function useHostsTerminals(
 	hosts: TerminalsHost[],
+	{ pollWhileCovered = false }: { pollWhileCovered?: boolean } = {},
 ): UseHostTerminalsResult {
 	const terminalSeenAt = useTerminalSeenStore((state) => state.terminalSeenAt);
 	const queryClient = useQueryClient();
+	const polling = useIsScreenVisible() || pollWhileCovered;
 
 	const online = useMemo(
 		() =>
@@ -201,28 +193,27 @@ export function useHostsTerminals(
 				.map((host) => ({
 					machineId: host.machineId,
 					hostUrl: hostServiceUrl(host.organizationId, host.machineId),
-					refetchIntervalMs:
-						host.refetchIntervalMs ?? TERMINALS_REFETCH_INTERVAL_MS,
+					refetchIntervalMs: host.refetchIntervalMs,
 					workspaceId: host.workspaceId,
 				})),
 		[hosts],
 	);
 
 	const queries = useQueries({
-		queries: online.map((host) => ({
-			queryKey: getHostTerminalsQueryKey(host.machineId, host.workspaceId),
-			placeholderData: host.workspaceId
-				? queryClient.getQueryData<HostTerminalsData>(
-						getHostTerminalsQueryKey(host.machineId),
-					)
-				: undefined,
-			refetchInterval: host.refetchIntervalMs,
-			refetchIntervalInBackground: false,
-			refetchOnWindowFocus: false,
-			retry: 1,
-			networkMode: "always" as const,
-			queryFn: () => fetchHostTerminals(host.hostUrl, host.workspaceId),
-		})),
+		queries: online.map((host) =>
+			hostTerminalsQueryOptions({
+				machineId: host.machineId,
+				workspaceId: host.workspaceId,
+				refetchIntervalMs: host.refetchIntervalMs,
+				polling,
+				placeholderData: host.workspaceId
+					? queryClient.getQueryData<HostTerminalsData>(
+							getHostTerminalsQueryKey(host.machineId),
+						)
+					: undefined,
+				queryFn: () => fetchHostTerminals(host.hostUrl, host.workspaceId),
+			}),
+		),
 	});
 
 	useEffect(() => {
@@ -234,7 +225,7 @@ export function useHostsTerminals(
 		});
 	}, [queries, online, terminalSeenAt]);
 
-	return useMemo(() => {
+	const computed = useMemo(() => {
 		const terminalsByWorkspace = new Map<string, TerminalRowData[]>();
 		const attentionByWorkspace = new Map<string, TerminalAttention>();
 
@@ -350,6 +341,14 @@ export function useHostsTerminals(
 			isError: queries.some((query) => query.isError),
 		};
 	}, [queries, terminalSeenAt]);
+
+	const terminalsByWorkspace = useSameMap(computed.terminalsByWorkspace);
+	const attentionByWorkspace = useSameMap(computed.attentionByWorkspace);
+	const { isReady, isError } = computed;
+	return useMemo(
+		() => ({ terminalsByWorkspace, attentionByWorkspace, isReady, isError }),
+		[terminalsByWorkspace, attentionByWorkspace, isReady, isError],
+	);
 }
 
 /**

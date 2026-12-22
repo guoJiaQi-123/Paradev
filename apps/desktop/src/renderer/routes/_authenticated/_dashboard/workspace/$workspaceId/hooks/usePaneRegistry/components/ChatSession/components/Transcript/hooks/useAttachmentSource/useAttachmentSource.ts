@@ -36,7 +36,9 @@ export function useAttachmentSource(
 		(full ? part.mimeType.startsWith("image/") : isThumbnailable(part)) &&
 		Boolean(part.fileId || (hostRead && part.attachmentId));
 	const query = useQuery({
-		queryKey: part ? attachmentSourceKey(part) : (["attachment", "none"] as const),
+		queryKey: part
+			? attachmentSourceKey(part)
+			: (["attachment", "none"] as const),
 		enabled: showable,
 		staleTime: Number.POSITIVE_INFINITY,
 		gcTime: HOUR_MS,

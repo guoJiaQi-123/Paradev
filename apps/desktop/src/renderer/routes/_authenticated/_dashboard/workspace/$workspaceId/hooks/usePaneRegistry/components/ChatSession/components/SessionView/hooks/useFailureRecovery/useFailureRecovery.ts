@@ -5,11 +5,13 @@ import type {
 	AgentSignIn,
 	TurnFailureActions,
 } from "../../../../providers/TurnFailureActionsProvider";
+import type { AccountSwitch } from "../../../UsageAccountMenu";
 
 const CONTINUE: UserContent[] = [{ type: "text", text: CONTINUE_PROMPT }];
 
 export function useFailureRecovery({
 	agentBusy = false,
+	accountSwitch,
 	blocked,
 	canSwitchAgent = false,
 	configOptions,
@@ -26,6 +28,7 @@ export function useFailureRecovery({
 }: {
 	/** A turn runs or prompts wait, so a restart now would lose work. */
 	agentBusy?: boolean;
+	accountSwitch?: AccountSwitch | undefined;
 	blocked: boolean;
 	canSwitchAgent?: boolean;
 	configOptions: SessionConfigOption[] | undefined;
@@ -134,6 +137,7 @@ export function useFailureRecovery({
 			...(onStartNewChat ? { startNewChat: onStartNewChat } : {}),
 			...(manualSignIn ? { manualSignIn, openAgentSettings } : {}),
 			...(agentSignIn ? { agentSignIn } : {}),
+			...(accountSwitch ? { accountSwitch } : {}),
 			dismissed,
 			setDismissed,
 		}),
@@ -148,6 +152,7 @@ export function useFailureRecovery({
 			manualSignIn,
 			openAgentSettings,
 			agentSignIn,
+			accountSwitch,
 			dismissed,
 			setDismissed,
 		],

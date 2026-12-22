@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getSupervisor, waitForDaemonReady } from "../../../daemon";
 import { terminalSessions, workspaces } from "../../../db/schema";
 import { PaneLayoutBridgeClient } from "../../../runtime/pane-layout-bridge/pane-layout-bridge-client";
+import { isRemoteUser } from "../../../terminal/remote-user";
 import {
 	createTerminalSessionInternal,
 	disposeSessionAndWait,
@@ -14,6 +15,7 @@ import {
 	disposeSessionsByWorktreePath,
 	getPendingTerminalWorkspaceId,
 	listLiveTerminalSessions,
+	listSavedTerminalNames,
 	parseThemeType,
 	renameTerminalSession,
 	sessionHasRunningProcess,
@@ -67,6 +69,7 @@ async function createTerminalSessionFromInput({
 		cols: input.cols,
 		rows: input.rows,
 		trackCommandCompletion: input.trackCommandCompletion,
+		createdByRemoteUser: isRemoteUser(ctx.isLocalCaller),
 	});
 
 	if ("error" in result) {
@@ -148,6 +151,9 @@ export const terminalRouter = router({
 		)
 		.query(async ({ ctx, input }) => ({
 			sessions: await listLiveTerminalSessions(ctx.db, {
+				workspaceId: input?.workspaceId,
+			}),
+			savedNames: listSavedTerminalNames(ctx.db, {
 				workspaceId: input?.workspaceId,
 			}),
 		})),

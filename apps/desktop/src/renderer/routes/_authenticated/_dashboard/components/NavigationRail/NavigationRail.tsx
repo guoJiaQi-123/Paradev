@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import { TbSmartHome } from "react-icons/tb";
-import { UpdatesPill } from "renderer/components/UpdatesPill";
 import { ParadevAnywhereButton } from "renderer/routes/_authenticated/_dashboard/components/ParadevAnywhereButton";
 import { RailButton } from "renderer/routes/_authenticated/_dashboard/components/RailButton";
 import { OrganizationDropdown } from "renderer/routes/_authenticated/_dashboard/components/TopBar/components/OrganizationDropdown";
@@ -51,7 +50,6 @@ export function NavigationRail() {
 				<ResourceQuotaRailButton />
 				<RailUsage />
 				<ParadevAnywhereButton variant="rail" />
-				<UpdatesPill isCollapsed />
 				<OrganizationDropdown variant="rail" />
 			</div>
 		</nav>

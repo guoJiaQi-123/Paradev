@@ -15,6 +15,22 @@ import {
 	isAgentPresetEnabled,
 } from "./host-agent-presets";
 
+describe("default agents", () => {
+	it("seed Claude, Codex and Pi, and leave the rest to the catalog", () => {
+		expect(getDefaultSeedPresets().map((preset) => preset.presetId)).toEqual([
+			"claude",
+			"codex",
+			"pi",
+		]);
+		expect(DEFAULT_TERMINAL_PRESET_AGENT_TYPES.indexOf("agy")).toBe(3);
+		expect(DEFAULT_TERMINAL_PRESET_AGENT_TYPES).not.toContain("gemini");
+		expect(getPresetById("gemini")).toMatchObject({
+			command: "gemini",
+			forkArgs: [],
+		});
+	});
+});
+
 describe("UFO launches", () => {
 	it("passes a multiline prompt literally as one positional argument", () => {
 		const prompt =

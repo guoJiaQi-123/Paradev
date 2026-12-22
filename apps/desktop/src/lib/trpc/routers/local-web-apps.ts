@@ -439,8 +439,14 @@ async function resolveOmnilogueStatusInternal(
 	};
 }
 
-function getDevboxMagpieConfig(): { displayUrl: string; port: number; key: string } | null {
-	const rawUrl = (process.env.DEVBOX_MAGPIE_URL || "").trim().replace(/\/+$/, "");
+function getDevboxMagpieConfig(): {
+	displayUrl: string;
+	port: number;
+	key: string;
+} | null {
+	const rawUrl = (process.env.DEVBOX_MAGPIE_URL || "")
+		.trim()
+		.replace(/\/+$/, "");
 	if (!rawUrl) return null;
 	try {
 		const parsed = new URL(rawUrl);
@@ -470,7 +476,8 @@ async function resolveDevboxMagpieStatusInternal(): Promise<LocalWebAppStatus> {
 			port: 3426,
 			running: false,
 			binaryAvailable: false,
-			error: "未配置 DEVBOX_MAGPIE_URL（请使用 Paradev Brain 薄客户端或在 .env.brain 中配置）。",
+			error:
+				"未配置 DEVBOX_MAGPIE_URL（请使用 Paradev Brain 薄客户端或在 .env.brain 中配置）。",
 		};
 	}
 

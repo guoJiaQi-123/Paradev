@@ -37,7 +37,6 @@ export function ArchivedScreen() {
 					<WorkspaceRow
 						key={workspace.id}
 						workspace={workspace}
-						diffStats={null}
 						cache={cache}
 						sessions={[]}
 						onCopied={() => {}}
@@ -45,7 +44,6 @@ export function ArchivedScreen() {
 							!hosts.find((host) => host.machineId === workspace.hostId)
 								?.isOnline
 						}
-						separator
 					/>
 				))
 			)}

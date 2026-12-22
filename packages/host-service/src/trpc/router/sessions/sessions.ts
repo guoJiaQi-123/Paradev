@@ -9,7 +9,11 @@ import {
 	readFirstPrompts,
 } from "../../../chat-marks";
 import { protectedProcedure, queryProcedure, router } from "../../index";
-import { chatLaunchTarget, storedChatConfig } from "../agents/agents";
+import {
+	chatLaunchTarget,
+	reactivateWorkspace,
+	storedChatConfig,
+} from "../agents/agents";
 import { seedDefaultsIfEmpty } from "../settings/agent-configs";
 import {
 	conversationChat,
@@ -55,7 +59,11 @@ export const sessionsRouter = router({
 		}),
 	create: protectedProcedure
 		.input(createChatSessionSchema)
-		.mutation(({ ctx, input }) => createChatSessionInWorkspace(ctx, input)),
+		.mutation(async ({ ctx, input }) => {
+			const created = await createChatSessionInWorkspace(ctx, input);
+			reactivateWorkspace(ctx, requireSessionWorkspace(ctx, input.workspaceId));
+			return created;
+		}),
 	list: protectedProcedure
 		.input(
 			z.object({
@@ -151,6 +159,7 @@ export const sessionsRouter = router({
 			sessionInput.extend({
 				prompt: z.string().min(1),
 				commandId: z.string().uuid().optional(),
+				mode: z.enum(["queue", "steer"]).optional(),
 			}),
 		)
 		.mutation(({ ctx, input }) => {
@@ -166,12 +175,18 @@ export const sessionsRouter = router({
 						"This chat session is stopped. Resume it before sending a prompt.",
 				});
 			const commandId = input.commandId ?? crypto.randomUUID();
-			return chat.commands.prompt({
+			const turn =
+				input.mode === "steer" ? chat.live.get(input.sessionId)?.turn : null;
+			const steered = turn?.status === "running";
+			const result = chat.commands.prompt({
 				commandId,
 				sessionId: input.sessionId,
 				clientId: sessionsClientId(commandId),
 				content: [{ type: "text", text: input.prompt }],
+				...(steered ? { steer: { expectedTurnId: turn.id } } : {}),
 			});
+			reactivateWorkspace(ctx, requireSessionWorkspace(ctx, input.workspaceId));
+			return { ...result, steered };
 		}),
 	close: protectedProcedure.input(sessionInput).mutation(({ ctx, input }) => {
 		const { chat } = requireChatSession(
@@ -186,6 +201,15 @@ export const sessionsRouter = router({
 	}),
 	resume: protectedProcedure
 		.input(sessionInput.extend({ commandId: z.string().uuid().optional() }))
+		.use(async ({ ctx, input, next }) => {
+			const result = await next();
+			if (result.ok)
+				reactivateWorkspace(
+					ctx,
+					requireSessionWorkspace(ctx, input.workspaceId),
+				);
+			return result;
+		})
 		.mutation(async ({ ctx, input }) => {
 			const { chat, session: named } = requireChatSession(
 				ctx,

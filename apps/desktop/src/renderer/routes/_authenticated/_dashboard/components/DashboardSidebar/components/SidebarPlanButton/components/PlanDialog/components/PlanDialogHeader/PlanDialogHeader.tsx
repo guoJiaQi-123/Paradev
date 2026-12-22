@@ -11,7 +11,10 @@ import { type ReviewState, reviewState } from "../../../../utils/reviewState";
 import { FocusMeter } from "./components/FocusMeter";
 
 const REVIEW_HINT: Record<ReviewState, { text: string; className: string }> = {
-	written: { text: "复盘已写", className: "text-emerald-700 dark:text-emerald-400" },
+	written: {
+		text: "复盘已写",
+		className: "text-emerald-700 dark:text-emerald-400",
+	},
 	due: { text: "该写复盘了", className: "text-amber-700 dark:text-amber-400" },
 	later: { text: "18:00 后写复盘", className: "text-muted-foreground" },
 };

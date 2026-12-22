@@ -1,17 +1,27 @@
 import { db } from "@superset/db/client";
-import { userSettings } from "@superset/db/schema";
+import { type ChatSendMode, userSettings } from "@superset/db/schema";
 import { eq } from "drizzle-orm";
 
 export interface UserSettings {
 	experimentalChat: boolean;
+	cloudOnboarded: boolean;
+	chatSendMode: ChatSendMode;
 }
 
-export const DEFAULT_USER_SETTINGS: UserSettings = { experimentalChat: true };
+export const DEFAULT_USER_SETTINGS: UserSettings = {
+	experimentalChat: true,
+	cloudOnboarded: false,
+	chatSendMode: "steer",
+};
 
 export async function loadUserSettings(userId: string): Promise<UserSettings> {
 	const row = await db.query.userSettings.findFirst({
 		where: eq(userSettings.userId, userId),
-		columns: { experimentalChat: true },
+		columns: {
+			experimentalChat: true,
+			cloudOnboarded: true,
+			chatSendMode: true,
+		},
 	});
 	return row ?? DEFAULT_USER_SETTINGS;
 }

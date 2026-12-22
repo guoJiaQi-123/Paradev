@@ -19,9 +19,9 @@ import {
 	getItemWorkspaces,
 	makeId,
 	nextStatus,
-	PRIORITY_META,
 	type PlanItem,
 	type PlanPriority,
+	PRIORITY_META,
 	subtaskProgress,
 	todayBeijing,
 	type WeekPlanRecord,
@@ -36,10 +36,7 @@ interface WeekBoardViewProps {
 	onOpenDay: (date: string) => void;
 	onOpenWorkspace: (workspaceId: string) => void;
 	resolveWorkspaceName: (workspaceId: string, fallback: string) => string;
-	workspaceActivityById: ReadonlyMap<
-		string,
-		"working" | "permission" | "idle"
-	>;
+	workspaceActivityById: ReadonlyMap<string, "working" | "permission" | "idle">;
 	onLaunchNewWorkspaceForDayItem: (date: string, item: PlanItem) => void;
 	onGenerateWeekReview: () => void;
 	renderGoalList: (
@@ -309,7 +306,9 @@ export function WeekBoardView({
 																<button
 																	type="button"
 																	title={linkedList
-																		.map((w) => resolveWorkspaceName(w.id, w.name))
+																		.map((w) =>
+																			resolveWorkspaceName(w.id, w.name),
+																		)
 																		.join(" / ")}
 																	onClick={() => {
 																		if (linkedList.length === 1) {
@@ -432,7 +431,9 @@ export function WeekBoardView({
 																				) : (
 																					<Link2 className="size-2.5 shrink-0" />
 																				)}
-																				<span className="truncate">{liveName}</span>
+																				<span className="truncate">
+																					{liveName}
+																				</span>
 																			</button>
 																		);
 																	})}
@@ -468,13 +469,17 @@ export function WeekBoardView({
 																		title={sub.title}
 																		className={cn(
 																			"truncate",
-																			sub.done && "text-muted-foreground line-through",
+																			sub.done &&
+																				"text-muted-foreground line-through",
 																		)}
 																		onSave={(title) =>
 																			updateDayItem(day, item.id, (it) => ({
 																				...it,
-																				subtasks: (it.subtasks ?? []).map((s) =>
-																					s.id === sub.id ? { ...s, title } : s,
+																				subtasks: (it.subtasks ?? []).map(
+																					(s) =>
+																						s.id === sub.id
+																							? { ...s, title }
+																							: s,
 																				),
 																			}))
 																		}

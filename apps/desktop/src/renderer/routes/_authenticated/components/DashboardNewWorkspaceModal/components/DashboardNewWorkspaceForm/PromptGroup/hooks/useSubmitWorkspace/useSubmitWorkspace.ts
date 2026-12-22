@@ -6,7 +6,7 @@ import { startableCloudEnvironments } from "@superset/shared/cloud-environments"
 import { CLOUD_HOST_ID } from "@superset/shared/host-routing";
 import { tagFolderScope } from "@superset/shared/workspace-tags";
 import { toast } from "@superset/ui/sonner";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { env } from "renderer/env.renderer";
 import { useActiveOrganizationId } from "renderer/hooks/useActiveOrganizationId";
@@ -15,7 +15,11 @@ import { useResolveOpenAsChat } from "renderer/hooks/useResolveOpenAsChat";
 import { cloudTrpcClient } from "renderer/lib/cloud-trpc";
 import { draftLinkedContext } from "renderer/routes/_authenticated/components/AgentComposer/utils/linkedContextChips";
 import { useCreateCloudWorkspace } from "renderer/routes/_authenticated/hooks/useCreateCloudWorkspace";
-import { sidebarFolderTag } from "renderer/stores/new-workspace-draft";
+import {
+	type PlanLinkTarget,
+	sidebarFolderTag,
+	useNewWorkspaceDraftStore,
+} from "renderer/stores/new-workspace-draft";
 import type { NewWorkspacePromptContextApi } from "renderer/stores/new-workspace-prompt-context";
 import { usePromptHistoryStore } from "renderer/stores/prompt-history";
 import { useWorkspaceCreates } from "renderer/stores/workspace-creates";
@@ -32,6 +36,23 @@ export interface BattleLaunch {
 	model: string | null;
 }
 
+function linkPlanWorkspace(
+	target: PlanLinkTarget,
+	workspace: { id: string; name: string },
+): void {
+	void fetch(`${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/daily-plan`, {
+		method: "POST",
+		headers: { "Content-Type": "application/json" },
+		body: JSON.stringify({
+			action: "link-workspace",
+			view: target.view,
+			key: target.key,
+			itemId: target.itemId,
+			workspace,
+		}),
+	}).catch(() => {});
+}
+
 interface Overrides {
 	/** Two or more: launch each instead of the picked agent. Device hosts only. */
 	battle?: BattleLaunch[];
@@ -39,6 +60,7 @@ interface Overrides {
 	cloudPrompt?: (typed: string) => string;
 	ignoreDraft?: boolean;
 	cloudAgent?: WorkspaceCreateAgent;
+	fromOnboarding?: boolean;
 }
 
 /**
@@ -75,6 +97,7 @@ export function useSubmitWorkspace(
 	const activeOrganizationId = useActiveOrganizationId();
 	const resolveOpenAsChat = useResolveOpenAsChat();
 	const { create: createCloudWorkspace } = useCreateCloudWorkspace();
+	const router = useRouter();
 
 	// Submit is reachable from Cmd+Enter, the editor's Enter handler, and the
 	// create button, and it awaits uploads / environment lookup / prompt
@@ -150,6 +173,8 @@ export function useSubmitWorkspace(
 			// Cloud workspaces are provisioned by the API, not the local host, so
 			// they bypass the host `workspaces.create` path entirely.
 			if (isCloud) {
+				let startedId: string | null = null;
+				let restoreDraft = () => {};
 				try {
 					// Checked against the live list so a stale draft can't start a
 					// vanished environment.
@@ -173,8 +198,6 @@ export function useSubmitWorkspace(
 					}
 					// A typed name wins; otherwise the API names it from the prompt,
 					// since nothing about a cloud workspace runs on this device.
-					// Returns as soon as the row exists — the sandbox is still being
-					// provisioned behind it, which the workspace screen renders.
 					// Same rule as a local create: an agent launches only when there
 					// is something to say to it. Attachments were uploaded to cloud
 					// storage rather than a host, so the ids here are `files.id`s the
@@ -197,16 +220,16 @@ export function useSubmitWorkspace(
 								timeoutMs: 2000,
 							})
 						: null;
-					const created = await createCloudWorkspace(
+					// Linked PR and issue bodies can push this past the create input's
+					// 20,000-character cap.
+					const launchPrompt =
+						(cloudPrompt ?? userPrompt).trim().slice(0, 20_000) || undefined;
+					await createCloudWorkspace(
 						{
 							organizationId: activeOrganizationId,
 							environmentId,
 							name: workspaceName ?? undefined,
-							// Linked PR and issue bodies can push this past the create input's
-							// 20,000-character cap.
-							prompt:
-								(cloudPrompt ?? userPrompt).trim().slice(0, 20_000) ||
-								undefined,
+							prompt: launchPrompt,
 							typedPrompt: userPrompt.trim().slice(0, 20_000) || undefined,
 							taskIds: cloudLinkedIssues
 								.flatMap((issue) =>
@@ -216,6 +239,10 @@ export function useSubmitWorkspace(
 								)
 								.slice(0, 10),
 							branch: draft.baseBranch ?? branchName ?? undefined,
+							...(overrides?.fromOnboarding ? { fromOnboarding: true } : {}),
+							...(projectId && !isSession
+								? { analyticsProjectId: projectId }
+								: {}),
 							...(attachmentIds.length > 0
 								? { attachmentFileIds: attachmentIds }
 								: {}),
@@ -233,48 +260,50 @@ export function useSubmitWorkspace(
 								: {}),
 						},
 						{
-							prompt: userPrompt.trim(),
+							prompt: launchPrompt,
 							modelId: isSelectedAgent ? selectedModel : null,
 							effortId: isSelectedAgent ? selectedEffort : null,
 							modeId: isSelectedAgent ? selectedMode : null,
 						},
+						(workspaceId) => {
+							startedId = workspaceId;
+							const planTarget = draft.planLinkTarget;
+							if (planTarget)
+								linkPlanWorkspace(planTarget, {
+									id: workspaceId,
+									name: workspaceName || planTarget.itemTitle || "新建工作区",
+								});
+							if (!ignoreDraft) {
+								const before = useNewWorkspaceDraftStore.getState();
+								restoreDraft = () =>
+									useNewWorkspaceDraftStore.setState((state) =>
+										state.promptDraft.length === 0
+											? { ...before, resetKey: state.resetKey + 1 }
+											: state,
+									);
+								before.resetDraft();
+							}
+							closeModal();
+							void navigate({
+								to: "/workspace/$workspaceId",
+								params: { workspaceId },
+							}).catch((error) => {
+								console.error(
+									"[useSubmitWorkspace] failed to open cloud workspace",
+									error,
+								);
+							});
+						},
 					);
-					const cloudPlanTarget = draft.planLinkTarget;
-					if (cloudPlanTarget) {
-						void fetch(
-							`${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/daily-plan`,
-							{
-								method: "POST",
-								headers: { "Content-Type": "application/json" },
-								body: JSON.stringify({
-									action: "link-workspace",
-									view: cloudPlanTarget.view,
-									key: cloudPlanTarget.key,
-									itemId: cloudPlanTarget.itemId,
-									workspace: {
-										id: created.id,
-										name:
-											workspaceName ||
-											cloudPlanTarget.itemTitle ||
-											"新建工作区",
-									},
-								}),
-							},
-						).catch(() => {});
-					}
-					if (ignoreDraft) closeModal();
-					else closeAndResetDraft();
-					void navigate({
-						to: "/workspace/$workspaceId",
-						params: { workspaceId: created.id },
-					}).catch((error) => {
-						console.error(
-							"[useSubmitWorkspace] failed to open cloud workspace",
-							error,
-						);
-					});
 					return true;
 				} catch (error) {
+					restoreDraft();
+					if (
+						startedId &&
+						router.state.location.pathname === `/workspace/${startedId}`
+					) {
+						void navigate({ to: "/new-workspace" });
+					}
 					toast.error(
 						errorMessage(
 							error,
@@ -456,25 +485,11 @@ export function useSubmitWorkspace(
 			void completed.then((outcome) => {
 				if (!outcome.ok) return;
 
-				if (planLinkTarget) {
-					void fetch(
-						`${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/daily-plan`,
-						{
-							method: "POST",
-							headers: { "Content-Type": "application/json" },
-							body: JSON.stringify({
-								action: "link-workspace",
-								view: planLinkTarget.view,
-								key: planLinkTarget.key,
-								itemId: planLinkTarget.itemId,
-								workspace: {
-									id: outcome.workspaceId,
-									name: planWorkspaceLabel,
-								},
-							}),
-						},
-					).catch(() => {});
-				}
+				if (planLinkTarget)
+					linkPlanWorkspace(planLinkTarget, {
+						id: outcome.workspaceId,
+						name: planWorkspaceLabel,
+					});
 
 				// The server can resolve the optimistic workspace to a different
 				// canonical id; follow it only if we're still on the optimistic route.
@@ -508,6 +523,7 @@ export function useSubmitWorkspace(
 			matchRoute,
 			hostId,
 			navigate,
+			router,
 			projectId,
 			promptContext,
 			selectedAgent,

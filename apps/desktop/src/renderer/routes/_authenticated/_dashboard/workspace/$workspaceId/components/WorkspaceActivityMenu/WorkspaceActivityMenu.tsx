@@ -65,8 +65,13 @@ import {
 	getBackgroundTerminalRefetchInterval,
 	getBackgroundTerminalSessions,
 	getTabbedTerminalIds,
+	parseAttachedTerminalIdsKey,
 } from "../../utils/backgroundTerminals";
 import { changesPillStats } from "../../utils/changesPillStats";
+import {
+	getClosingTerminalIdsKey,
+	subscribeClosingTerminals,
+} from "../../utils/closingTerminals";
 import type { AgentWork } from "../../utils/collectAgentWork";
 import { computeChecksRollup } from "../../utils/computeChecksStatus";
 import { focusOrAddTerminalPane } from "../../utils/focusTerminalPane";
@@ -338,15 +343,23 @@ export function WorkspaceActivityMenu({
 		attachedTerminalIdsKey,
 		BACKGROUND_TERMINAL_ATTACHMENT_DEBOUNCE_MS,
 	);
+	const closingTerminalIdsKey = useSyncExternalStore(
+		subscribeClosingTerminals,
+		getClosingTerminalIdsKey,
+		getClosingTerminalIdsKey,
+	);
 	const detachedTerminals = useMemo(
 		() =>
 			isLayoutReady
 				? getBackgroundTerminalSessions(
 						terminalSessionsQuery.data?.sessions ?? [],
-						getTabbedTerminalIds(
-							attachedTerminalIdsKey,
-							settledAttachedTerminalIdsKey,
-						),
+						[
+							...getTabbedTerminalIds(
+								attachedTerminalIdsKey,
+								settledAttachedTerminalIdsKey,
+							),
+							...parseAttachedTerminalIdsKey(closingTerminalIdsKey),
+						],
 					)
 				: [],
 		[
@@ -354,6 +367,7 @@ export function WorkspaceActivityMenu({
 			terminalSessionsQuery.data?.sessions,
 			settledAttachedTerminalIdsKey,
 			attachedTerminalIdsKey,
+			closingTerminalIdsKey,
 		],
 	);
 	const processes = useMemo(
@@ -572,6 +586,12 @@ export function WorkspaceActivityMenu({
 		setFloating(!popoverOpen);
 	};
 
+	const hidePanel = () => {
+		triggerRef.current?.focus();
+		if (fits) setHidden(true);
+		else setFloating(false);
+	};
+
 	const handleOpenPage = (page: MenuPage, event: MouseEvent) => {
 		const action = pagePolicy.getAction(event) ?? "pane";
 		if (action === "external") {
@@ -589,7 +609,7 @@ export function WorkspaceActivityMenu({
 			return;
 		}
 		const pageData = { pageId: page.id, slug: page.slug, title: page.title };
-		if (rightPane) {
+		if (rightPane && action !== "newTab") {
 			rightPane.reveal();
 			openPagePaneInStore(rightPane.store, pageData, "tab");
 			return;
@@ -687,6 +707,7 @@ export function WorkspaceActivityMenu({
 			id={(variant === "docked") === docked ? panelId : undefined}
 			data-activity-panel
 			onKeyDown={(event) => {
+				if (!event.currentTarget.contains(event.target as Node)) return;
 				if (event.key === "Escape") {
 					if (!shipView && !composing) return;
 					event.preventDefault();
@@ -754,23 +775,25 @@ export function WorkspaceActivityMenu({
 						key="list"
 						className={cn("divide-y divide-border", VIEW_ENTER_CLASSNAME)}
 					>
-						{changes && !currentPr && (
-							<section className="py-1">
-								<ActivityMenuHeader
-									title={currentWorkspace.name}
-									canCreatePr={shipMenu.canCreatePr}
-									{...shipMenuProps}
-								/>
+						<section className="py-1">
+							<ActivityMenuHeader
+								title={currentWorkspace.name}
+								onHide={hidePanel}
+								shipActions={
+									changes && !currentPr
+										? { canCreatePr: shipMenu.canCreatePr, ...shipMenuProps }
+										: undefined
+								}
+							/>
+							{changes && !currentPr && (
 								<ChangesMenuRow
 									stats={changesStats}
 									isOpen={changes.isOpen}
 									onToggle={changes.onToggle}
 								/>
-							</section>
-						)}
-						{currentWorkspace ? (
-							<LinkedGoalsSection workspace={currentWorkspace} enabled={open} />
-						) : null}
+							)}
+						</section>
+						<LinkedGoalsSection workspace={currentWorkspace} enabled={open} />
 						{pullRequests.length > 0 && (
 							<MenuGroup
 								title={<Trans>Pull requests</Trans>}

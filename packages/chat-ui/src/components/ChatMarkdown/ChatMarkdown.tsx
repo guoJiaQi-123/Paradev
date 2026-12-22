@@ -110,7 +110,7 @@ export const chatMarkdownComponents = {
 	// A task item wears its checkbox where the marker would be.
 	li: styled(
 		"li",
-		"mb-1 [&.task-list-item]:list-none [&.task-list-item_input]:-ml-5 [&.task-list-item_input]:mr-[7px] [&.task-list-item_input]:accent-foreground",
+		"mb-1 [&.task-list-item]:list-none [&.task-list-item_input]:-ml-5 [&.task-list-item_input]:mr-[7px] [&.task-list-item_input]:accent-foreground [&.task-list-item_input]:dark:scheme-dark",
 	),
 	a: Link,
 	inlineCode: styled(
@@ -131,6 +131,7 @@ export const chatMarkdownComponents = {
 // The default placeholder href is blocked by Streamdown's URL filter, which
 // shows a half-written link as "label [blocked]" until its URL closes.
 const REMEND_OPTIONS = { linkMode: "text-only" } as const;
+const LINK_SAFETY = { enabled: false };
 
 // KaTeX also writes the formula as MathML, which copies and searches as a
 // second copy of the same text, so only its HTML is rendered.
@@ -156,6 +157,7 @@ export type ChatMarkdownProps = {
 	className?: string;
 	/** Renderers a surface adds on top of the shared skin, such as its own code block. */
 	components?: Components;
+	allowedTags?: StreamdownProps["allowedTags"];
 	/** Remark plugins a surface runs after Streamdown's own. */
 	remarkPlugins?: NonNullable<StreamdownProps["remarkPlugins"]>;
 	/** The text is finished, so an unclosed `*` or `**` is literal, not formatting still arriving. */
@@ -167,6 +169,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 	children,
 	className,
 	components,
+	allowedTags,
 	remarkPlugins,
 	complete = false,
 }: ChatMarkdownProps): ReactNode {
@@ -194,8 +197,13 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 		<Streamdown
 			className={cn("space-y-0 break-words", className)}
 			components={merged}
+			allowedTags={allowedTags}
+			// Without `animated`, Streamdown moves every block update into a
+			// transition, even the no-op one on mount: two extra commits per
+			// block. The animation runs only while `isAnimating`, so none plays.
+			animated={!fenceOpen}
 			isAnimating={fenceOpen}
-			linkSafety={{ enabled: false }}
+			linkSafety={LINK_SAFETY}
 			mode="streaming"
 			parseIncompleteMarkdown={!complete}
 			plugins={PLUGINS}

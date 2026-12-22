@@ -102,7 +102,9 @@ export function useProjectTargetHost(open: boolean) {
 		? (localHomeDir ?? null)
 		: (remoteHomeQuery.data ?? null);
 
-	const defaultParentDir = hostHomeDir ? `${hostHomeDir}/.paradev/projects` : "";
+	const defaultParentDir = hostHomeDir
+		? `${hostHomeDir}/.paradev/projects`
+		: "";
 
 	useEffect(() => {
 		if (!open || pathTouched) return;
@@ -221,7 +223,9 @@ export function ProjectHostSelect({
 									<span
 										className={cn(
 											"size-1.5 shrink-0 rounded-full",
-											host.isOnline ? "bg-emerald-500" : "bg-muted-foreground/40",
+											host.isOnline
+												? "bg-emerald-500"
+												: "bg-muted-foreground/40",
 										)}
 									/>
 								</span>

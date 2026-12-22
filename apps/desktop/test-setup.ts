@@ -140,7 +140,12 @@ mock.module("electron", () => ({
 		},
 	),
 	WebContentsView: mock(() => ({
+		setVisible: mock(),
 		webContents: {
+			id: 1,
+			isDestroyed: mock(() => false),
+			setVisualZoomLevelLimits: mock(() => Promise.resolve()),
+			on: mock(),
 			send: mock(),
 			once: mock(),
 			loadURL: mock(() => Promise.resolve()),
@@ -267,6 +272,7 @@ const localDbMock = () => ({
 	organizationMembers: mockTable("organization_members"),
 	tasks: mockTable("tasks"),
 	workspaceSections: mockTable("workspace_sections"),
+	screenshots: mockTable("screenshots"),
 	agentPresetOverrideSchema,
 	agentPresetOverrideEnvelopeSchema,
 	agentCustomDefinitionSchema,

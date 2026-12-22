@@ -20,6 +20,7 @@ import {
 	useRoomsStore,
 } from "renderer/components/DiscussionRoom/roomEngine";
 import { env } from "renderer/env.renderer";
+import { useUnreadChatCount } from "renderer/routes/_authenticated/_dashboard/chats/hooks/useUnreadChatCount";
 import type { useDashboardNavigation } from "renderer/routes/_authenticated/_dashboard/hooks/useDashboardNavigation";
 import { useFailedAutomations } from "renderer/routes/_authenticated/_dashboard/hooks/useFailedAutomations";
 import { SolarCheckCircleIcon } from "../../components/SolarCheckCircleIcon";
@@ -36,6 +37,7 @@ export interface RailDestination {
 	alertLabel?: string;
 	/** Something is under way there; shown as a working glyph. */
 	busyLabel?: string;
+	alertClassName?: string;
 	icon: ComponentType<{ className?: string; strokeWidth?: number }>;
 	isIconFilled?: boolean;
 	isActive: boolean;
@@ -61,6 +63,7 @@ export function useRailDestinations(
 	const discussing = useRoomsStore(
 		(s) => Object.values(s.rooms).filter(isLive).length,
 	);
+	const unreadChats = useUnreadChatCount();
 
 	const destinations: (Omit<RailDestination, "isPinned"> & {
 		isAvailable?: boolean;
@@ -99,6 +102,11 @@ export function useRailDestinations(
 		{
 			id: "chat",
 			label: t({ message: "Chat" }),
+			alertLabel:
+				unreadChats > 0
+					? t({ message: `Chat (${unreadChats} unread)` })
+					: undefined,
+			alertClassName: "bg-highlight",
 			icon: PiChatsCircle,
 			isIconFilled: true,
 			isActive: navigation.isChannelsOpen,

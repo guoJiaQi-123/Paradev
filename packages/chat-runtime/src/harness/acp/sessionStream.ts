@@ -1,3 +1,4 @@
+import { withoutTaskNotifications } from "@superset/chat/core";
 import type {
 	Item,
 	ItemAttachment,
@@ -30,7 +31,6 @@ import {
 	acpToolCallUpdateSchema,
 } from "./wire";
 import { withoutImageData } from "./withoutImageData";
-import { withoutTaskNotifications } from "./withoutTaskNotifications";
 
 export function messageIdOf(raw: unknown): string | null {
 	const messageId = (raw as { messageId?: unknown }).messageId;
@@ -393,7 +393,7 @@ export class SessionStream {
 			this.emit(this.textItem(open, "open"), open.turnId);
 			open.saved = text;
 		}, delay);
-		timer.unref?.();
+		(timer as { unref?: () => void }).unref?.();
 		this.idleSnapshot = timer;
 	}
 
@@ -503,7 +503,7 @@ export class SessionStream {
 				? prior?.rawOutput
 				: withoutImageData(update.rawOutput);
 		const claudeCode = update._meta?.claudeCode;
-		const mcpServer = mcpServerOf(update._meta, prior?.mcpServer);
+		const mcpServer = mcpServerOf(update._meta, prior?.mcpServer, update.name);
 		const item: ToolCall = {
 			id,
 			kind: "tool_call",

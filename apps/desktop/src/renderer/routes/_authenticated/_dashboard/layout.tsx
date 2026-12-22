@@ -15,13 +15,12 @@ import { WorkspaceSidebarPanel } from "renderer/routes/_authenticated/_dashboard
 import { useHistoryNavigationShortcuts } from "renderer/routes/_authenticated/_dashboard/hooks/useHistoryNavigationShortcuts";
 import { useOpenNewWorkspaceInViewedProject } from "renderer/routes/_authenticated/_dashboard/hooks/useOpenNewWorkspaceInViewedProject";
 import { useResumeMovesToThisComputer } from "renderer/routes/_authenticated/_dashboard/hooks/useResumeMovesToThisComputer";
-import { useChatTabsStore } from "renderer/routes/_authenticated/_dashboard/stores/chatTabsStore";
 import { useCloudSidebarStore } from "renderer/routes/_authenticated/_dashboard/stores/cloudSidebarStore";
 import { useDevSeedSidebar } from "renderer/routes/_authenticated/hooks/useDevSeedSidebar";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { useLocalHostService } from "renderer/routes/_authenticated/providers/LocalHostServiceProvider";
+import { useArchiveWorkspaceIntent } from "renderer/stores/archive-workspace-intent";
 import { useAutomationFailuresStore } from "renderer/stores/automation-failures";
-import { useDeleteWorkspaceIntent } from "renderer/stores/delete-workspace-intent";
 import { usePortsDisplayMode } from "renderer/stores/inline-workspace-ports";
 import { useNotificationStore } from "renderer/stores/notifications";
 import { useResourceQuotaStore } from "renderer/stores/resource-quota";
@@ -31,7 +30,6 @@ import { useWebAppsStore } from "renderer/stores/web-apps";
 import { useWorkspaceSidebarStore } from "renderer/stores/workspace-sidebar-state";
 import { ContentBoundary } from "../components/ContentBoundary";
 import { AddRepositoryModals } from "./components/AddRepositoryModals";
-import { ChatTabs } from "./components/ChatTabs";
 import { ContentCard } from "./components/ContentCard";
 import { NavigationRail } from "./components/NavigationRail";
 import { useRailPinsStore } from "./components/NavigationRail/stores/railPinsStore";
@@ -46,7 +44,7 @@ export const Route = createFileRoute("/_authenticated/_dashboard")({
 	component: DashboardLayout,
 });
 
-const relayoutBrowserPanes = () => browserRuntimeRegistry.relayout();
+const browserPaneHold = browserRuntimeRegistry.createHold();
 
 function DashboardLayout() {
 	const navigate = useNavigate();
@@ -70,7 +68,6 @@ function DashboardLayout() {
 		const stopAutomationFailuresSync = syncPersistedStoreAcrossWindows(
 			useAutomationFailuresStore,
 		);
-		const stopChatTabsSync = syncPersistedStoreAcrossWindows(useChatTabsStore);
 		const stopRailPinsSync = syncPersistedStoreAcrossWindows(useRailPinsStore);
 		const stopWebAppsSync = syncPersistedStoreAcrossWindows(useWebAppsStore);
 		let prevCustomAppIds = new Set(
@@ -95,7 +92,6 @@ function DashboardLayout() {
 			stopAgentStateSync();
 			stopCloudSidebarSync();
 			stopAutomationFailuresSync();
-			stopChatTabsSync();
 			stopRailPinsSync();
 			stopWebAppsSync();
 			stopWebAppGuestCleanup();
@@ -156,12 +152,10 @@ function DashboardLayout() {
 	useHotkey(
 		"CLOSE_WORKSPACE",
 		() => {
-			if (currentWorkspaceId && currentWorkspace) {
-				useDeleteWorkspaceIntent.getState().request({
-					workspaceId: currentWorkspaceId,
-					workspaceName: currentWorkspace.name || currentWorkspace.branch,
-				});
-			}
+			if (!currentWorkspaceId || !currentWorkspace) return;
+			useArchiveWorkspaceIntent
+				.getState()
+				.request({ workspaceIds: [currentWorkspaceId], source: "hotkey" });
 		},
 		{ enabled: !!currentWorkspaceId && !!currentWorkspace },
 	);
@@ -220,13 +214,12 @@ function DashboardLayout() {
 						<TitleBarSlotsProvider>
 							<div className="flex h-full w-full flex-col overflow-hidden bg-shell-frame">
 								<TitleBar />
-								<ChatTabs />
 								<div className="flex min-h-0 flex-1">
 									<NavigationRail />
 									<WorkspaceSidebarPanel
 										collapsedWidth={0}
 										slides
-										onLayoutFrame={relayoutBrowserPanes}
+										hold={browserPaneHold}
 										className="mb-1.5 h-auto self-stretch rounded-l-[10px] border-y border-l border-r-0 bg-sidebar [--sidebar:var(--shell-sidebar)]"
 									>
 										<DashboardSidebar />

@@ -37,7 +37,6 @@ import {
 } from "renderer/routes/_authenticated/utils/workspaceTagFolders";
 import { useWorkspaceTransactionsStore } from "renderer/stores/workspace-creates";
 import { useShallow } from "zustand/react/shallow";
-import { getProjectChildrenWorkspaces } from "../../utils/projectChildren";
 import type {
 	DashboardSidebarArchivedWorkspace,
 	DashboardSidebarGithubHold,
@@ -46,6 +45,7 @@ import type {
 	DashboardSidebarProject,
 	DashboardSidebarWorkspace,
 } from "../../types";
+import { getProjectChildrenWorkspaces } from "../../utils/projectChildren";
 import {
 	applyCloudSidebarPinnedRows,
 	applyCloudSidebarRows,
@@ -188,6 +188,7 @@ export function useDashboardSidebarData() {
 						isCollapsed: sidebarProjects.isCollapsed,
 						isHidden: sidebarProjects.isHidden,
 						tabOrder: sidebarProjects.tabOrder,
+						groupId: sidebarProjects.groupId,
 					})),
 			[collections],
 		);
@@ -235,6 +236,7 @@ export function useDashboardSidebarData() {
 						createdAt: new Date(project.createdAt),
 						updatedAt: new Date(project.updatedAt),
 						isCollapsed: row.isCollapsed,
+						groupId: row.groupId ?? null,
 					},
 				];
 			}),
@@ -534,6 +536,7 @@ export function useDashboardSidebarData() {
 					createdAt: repoProject.createdAt,
 					updatedAt: repoProject.updatedAt,
 					isCollapsed: row?.isCollapsed ?? false,
+					groupId: row?.groupId ?? null,
 				},
 			];
 		});

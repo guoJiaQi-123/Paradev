@@ -1,5 +1,4 @@
 import { acpHarnessForPreset } from "@superset/chat/core";
-import { resolveAgentLaunchPresetId } from "@superset/shared/agent-models";
 import { displayModels } from "@superset/shared/model-display";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -22,14 +21,59 @@ export { resolveAgentLaunchPreferences };
  */
 export function agentLaunchPresetId(config: {
 	presetId: string;
-	command?: string;
+	launchPresetId?: string;
 }): string {
-	return config.command
-		? resolveAgentLaunchPresetId(config.presetId, config.command)
-		: config.presetId;
+	return config.launchPresetId ?? config.presetId;
 }
 
-/** "Opus · High" — what a launch adds to the agent's default; null for nothing. */
+type LaunchSurface = "chat" | "terminal";
+
+interface LaunchConfig {
+	id: string;
+	presetId: string;
+	launchPresetId?: string;
+}
+
+function agentModelCatalogQuery(target: {
+	hostUrl: string | null | undefined;
+	agent: string;
+	projectId?: string;
+	surface: LaunchSurface;
+}) {
+	return {
+		queryKey: [
+			"agent-model-catalog",
+			target.hostUrl,
+			target.agent,
+			target.projectId || undefined,
+			target.surface,
+		],
+		queryFn: () =>
+			getHostServiceClientByUrl(target.hostUrl as string).agents.models.query({
+				agent: target.agent,
+				surface: target.surface,
+				projectId: target.projectId || undefined,
+			}),
+		staleTime: 60_000,
+		gcTime: 5 * 60_000,
+		retry: false,
+	};
+}
+
+/** The model and effort a launch of this agent sends now. */
+export function currentAgentLaunchPreferences(
+	config: LaunchConfig,
+): AgentLaunchPreferences {
+	const { modelByAgent, effortByAgent } =
+		useNewSessionPreferencesStore.getState();
+	return resolveAgentLaunchPreferences({
+		presetId: agentLaunchPresetId(config),
+		modelByAgent,
+		effortByAgent,
+	});
+}
+
+/** "Opus · High": the model and effort a launch sends; null when it sends neither. */
 export function describeAgentLaunchPreferences({
 	model,
 	effort,
@@ -65,38 +109,24 @@ export function useAgentLaunchPreferences(
 	);
 	const hasPick = Boolean(presetId && modelByAgent[presetId]);
 	const catalog = useQuery({
-		queryKey: [
-			"agent-model-catalog",
-			target?.hostUrl,
-			target?.agent ?? presetId,
-			target?.projectId || undefined,
+		...agentModelCatalogQuery({
+			hostUrl: target?.hostUrl,
+			agent: target?.agent ?? presetId ?? "",
+			projectId: target?.projectId,
 			surface,
-		],
-		queryFn: () =>
-			getHostServiceClientByUrl(target?.hostUrl as string).agents.models.query({
-				agent: target?.agent ?? presetId ?? "",
-				surface: surface,
-				projectId: target?.projectId || undefined,
-			}),
+		}),
 		enabled:
 			(!target?.onlyForPick || hasPick) && !!target?.hostUrl && !!presetId,
-		staleTime: 60_000,
-		gcTime: 5 * 60_000,
-		retry: false,
 	});
-	const discoveredModels = catalog.data?.models;
-	const settled = catalog.isFetched;
-	const defaultModelLabel = catalog.data?.defaultModel?.label;
-	const defaultEffortLabel = catalog.data?.defaultEffort?.label;
+	const reported = catalog.data;
 	const display = useModelDisplay();
 	return useMemo(() => {
-		const resolved = resolveAgentLaunchPreferences(
+		const resolved = resolveAgentLaunchPreferences({
 			presetId,
 			modelByAgent,
 			effortByAgent,
-			discoveredModels,
-			settled,
-		);
+			catalog: reported,
+		});
 		// Settings → 模型显示: hidden models out (the pick stays), aliases on.
 		const model = resolved.model
 			? (displayModels(
@@ -112,17 +142,32 @@ export function useAgentLaunchPreferences(
 				resolved.models &&
 				displayModels(display, presetId, resolved.models, model?.id),
 			model,
-			defaultModelLabel,
-			defaultEffortLabel,
 		};
-	}, [
-		display,
-		presetId,
-		modelByAgent,
-		effortByAgent,
-		discoveredModels,
-		settled,
-		defaultModelLabel,
-		defaultEffortLabel,
-	]);
+	}, [display, presetId, modelByAgent, effortByAgent, reported]);
+}
+
+/** Describes what each agent launches with, by config id. */
+export function useAgentLaunchDescriptions(
+	configs: readonly LaunchConfig[] | undefined,
+): Map<string, string> {
+	const modelByAgent = useNewSessionPreferencesStore(
+		(state) => state.modelByAgent,
+	);
+	const effortByAgent = useNewSessionPreferencesStore(
+		(state) => state.effortByAgent,
+	);
+	return useMemo(() => {
+		const descriptions = new Map<string, string>();
+		for (const config of configs ?? []) {
+			const description = describeAgentLaunchPreferences(
+				resolveAgentLaunchPreferences({
+					presetId: agentLaunchPresetId(config),
+					modelByAgent,
+					effortByAgent,
+				}),
+			);
+			if (description) descriptions.set(config.id, description);
+		}
+		return descriptions;
+	}, [configs, modelByAgent, effortByAgent]);
 }

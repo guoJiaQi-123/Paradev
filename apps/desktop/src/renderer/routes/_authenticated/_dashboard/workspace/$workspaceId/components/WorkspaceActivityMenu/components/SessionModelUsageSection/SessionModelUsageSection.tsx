@@ -382,7 +382,8 @@ export function SessionModelUsageSection({
 										{isExpanded && (
 											<div className="space-y-0.5 border-t border-border/40 px-2 py-1.5 font-mono text-[10px] text-muted-foreground">
 												<div className="truncate">
-													模型: <span className="text-foreground">{row.model}</span>
+													模型:{" "}
+													<span className="text-foreground">{row.model}</span>
 													{row.effort ? ` (${row.effort})` : ""}
 												</div>
 												{row.provider && (

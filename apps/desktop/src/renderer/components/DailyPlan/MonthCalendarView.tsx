@@ -5,8 +5,8 @@ import {
 	getIsoWeekKey,
 	type MonthDaySummary,
 	type MonthPlanRecord,
-	PRIORITY_META,
 	type PlanItem,
+	PRIORITY_META,
 	subtaskProgress,
 	todayBeijing,
 	WEEKDAYS_MON_FIRST,
@@ -120,7 +120,10 @@ export function MonthCalendarView({
 							</b>
 						</span>
 						<span>
-							完成率 <b className="text-emerald-700 dark:text-emerald-400">{stats.rate}%</b>
+							完成率{" "}
+							<b className="text-emerald-700 dark:text-emerald-400">
+								{stats.rate}%
+							</b>
 						</span>
 						<span>
 							记录天数 <b className="text-foreground">{stats.activeDays}</b> 天
@@ -222,7 +225,9 @@ export function MonthCalendarView({
 											<span
 												className={cn(
 													"inline-flex items-center gap-1 font-mono text-xs font-medium",
-													isToday ? "text-emerald-700 dark:text-emerald-400" : "text-foreground/90",
+													isToday
+														? "text-emerald-700 dark:text-emerald-400"
+														: "text-foreground/90",
 												)}
 											>
 												{cell.dayNum}

@@ -56,7 +56,7 @@ function notifyStopped(room: Room) {
 			title: "讨论室",
 			subtitle: topicTitle(room.topic),
 			body,
-			silent: false,
+			chime: true,
 			clickPath: "/discussion",
 		})
 		.catch(() => undefined);

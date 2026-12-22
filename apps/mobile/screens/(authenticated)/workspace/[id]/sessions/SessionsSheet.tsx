@@ -4,7 +4,8 @@ import * as Clipboard from "expo-clipboard";
 import { randomUUID } from "expo-crypto";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useMemo } from "react";
-import { Alert } from "react-native";
+import { Alert, ScrollView } from "react-native";
+import { Text } from "@/components/ui/text";
 import { useWorkspaceHost } from "@/hooks/useWorkspaceHost";
 import { showActionSheet } from "@/lib/action-sheet";
 import { getChatTransport } from "@/lib/chat";
@@ -13,51 +14,28 @@ import {
 	hostServiceUrl,
 } from "@/lib/host-service/client";
 import { HeaderToolbar } from "@/lib/navigation";
-import { posthog } from "@/lib/posthog";
 import {
 	getHostTerminalsQueryKey,
-	type TerminalRowData,
 	useHostTerminals,
 } from "@/screens/(authenticated)/(home)/home/hooks/useHostTerminals";
-import { useTerminalTabOrderStore } from "@/screens/(authenticated)/stores/terminalTabOrderStore";
-import { orderTerminalRows } from "../utils/orderTerminalRows";
 import { resumeChat } from "../utils/resumeChat";
 import { ChatShelf } from "./components/ChatShelf";
-import { SessionList } from "./components/SessionList";
 import { type ShelfChat, shelfChats } from "./utils/shelfChats";
 
 const SHELF_REFETCH_MS = 10_000;
 
-/**
- * Bottom sheet behind the tab strip's list button: the same sessions the strip
- * shows, as a vertical list you can reorder by handle, switch to, or close.
- * Reordering lives here rather than in the strip because a 28pt chip inside a
- * horizontal scroller has no room for a drag that doesn't fight the scroll.
- */
+/** The chats the header menu does not list: pinned, closed and archived ones. */
 export function SessionsSheet() {
 	const { t } = useLingui();
-	const params = useLocalSearchParams<{ id: string; active?: string }>();
+	const params = useLocalSearchParams<{ id: string }>();
 	const id = params.id;
 	const router = useRouter();
 	const queryClient = useQueryClient();
-	const { workspace, host } = useWorkspaceHost(id ?? null);
+	const { host } = useWorkspaceHost(id ?? null);
 	const { terminalsByWorkspace } = useHostTerminals(host, id);
 	const hostUrl = host
 		? hostServiceUrl(host.organizationId, host.machineId)
 		: null;
-
-	const savedOrder = useTerminalTabOrderStore((state) =>
-		id ? state.orderByWorkspace[id] : undefined,
-	);
-	const setTabOrder = useTerminalTabOrderStore((state) => state.setTabOrder);
-	const rows = useMemo(
-		() =>
-			orderTerminalRows(
-				id ? (terminalsByWorkspace.get(id) ?? []) : [],
-				savedOrder,
-			),
-		[terminalsByWorkspace, id, savedOrder],
-	);
 
 	const shelfKey = useMemo(
 		() => ["host-chat-overview", hostUrl, id] as const,
@@ -78,13 +56,13 @@ export function SessionsSheet() {
 			overview.data
 				? shelfChats(
 						overview.data,
-						rows.map((row) => ({
+						(terminalsByWorkspace.get(id ?? "") ?? []).map((row) => ({
 							terminalId: row.terminalId,
 							harnessSessionId: row.chat?.harnessSessionId,
 						})),
 					)
 				: null,
-		[overview.data, rows],
+		[overview.data, terminalsByWorkspace, id],
 	);
 
 	const setMarks = useCallback(
@@ -167,85 +145,6 @@ export function SessionsSheet() {
 		[setMarks],
 	);
 
-	const handleReorder = useCallback(
-		(terminalIds: string[]) => {
-			if (id) setTabOrder(id, terminalIds);
-		},
-		[id, setTabOrder],
-	);
-
-	const handleSelect = useCallback(
-		(terminalId: string) => {
-			if (terminalId !== params.active) {
-				posthog.capture("session_switched", {
-					workspace_id: id ?? null,
-					source: "sessions_sheet",
-				});
-			}
-			router.dismissTo(`/(authenticated)/workspace/${id}?tab=${terminalId}`);
-		},
-		[router, id, params.active],
-	);
-
-	const handleClose = useCallback(
-		(row: TerminalRowData) => {
-			const close = (archive: boolean) => {
-				if (!workspace || !hostUrl) return;
-				const closing =
-					row.kind === "chat"
-						? getChatTransport(hostUrl).closeSession({
-								sessionId: row.terminalId,
-								userClosed: true,
-							})
-						: getHostServiceClientByUrl(hostUrl).terminal.killSession.mutate({
-								terminalId: row.terminalId,
-								workspaceId: workspace.id,
-							});
-				void closing
-					// `finally` alone doesn't consume the rejection: a failed kill
-					// would close the alert and leave the session running silently.
-					.catch(() =>
-						Alert.alert(
-							t({
-								message: "Could not close session",
-							}),
-						),
-					)
-					.finally(() => {
-						if (!host) return;
-						void queryClient.invalidateQueries({
-							queryKey: getHostTerminalsQueryKey(host.machineId),
-						});
-					});
-				if (archive) setMarks(row.terminalId, { archived: true });
-			};
-			Alert.alert(
-				t({
-					message: "Close session",
-				}),
-				row.title,
-				[
-					{
-						text: t({ message: "Cancel" }),
-						style: "cancel",
-					},
-					...(row.kind === "chat" && overview.isSuccess
-						? [{ text: "关闭并归档", onPress: () => close(true) }]
-						: []),
-					{
-						text: t({ message: "Close" }),
-						style: "destructive",
-						onPress: () => close(false),
-					},
-				],
-			);
-		},
-		[workspace, hostUrl, host, queryClient, t, setMarks, overview.isSuccess],
-	);
-
-	// The list is the sheet's ONLY layout child — the toolbar renders null.
-	// A wrapping View plus a flex-1 child lays out at zero height on a
-	// formSheet's cold mount (same trap CommitsSheet hit).
 	return (
 		<>
 			<HeaderToolbar placement="left">
@@ -257,33 +156,23 @@ export function SessionsSheet() {
 					onPress={() => router.back()}
 				/>
 			</HeaderToolbar>
-			<HeaderToolbar placement="right">
-				<HeaderToolbar.Button
-					icon="add"
-					accessibilityLabel={t({
-						message: "New session",
-					})}
-					onPress={() =>
-						router.replace(`/(authenticated)/workspace/${id}/new-session`)
-					}
-				/>
-			</HeaderToolbar>
-			<SessionList
-				rows={rows}
-				activeTerminalId={params.active ?? null}
-				onSelect={handleSelect}
-				onReorder={handleReorder}
-				onClose={handleClose}
-				footer={
-					shelf ? (
-						<ChatShelf
-							groups={shelf}
-							onOpen={openShelfChat}
-							onActions={shelfActions}
-						/>
-					) : null
-				}
-			/>
+			<ScrollView
+				className="bg-background flex-1"
+				contentContainerClassName="px-2 pb-8"
+				contentInsetAdjustmentBehavior="automatic"
+			>
+				{shelf ? (
+					<ChatShelf
+						groups={shelf}
+						onOpen={openShelfChat}
+						onActions={shelfActions}
+					/>
+				) : overview.isError ? (
+					<Text className="text-muted-foreground px-3 pt-6 text-center text-sm">
+						没能读取聊天列表
+					</Text>
+				) : null}
+			</ScrollView>
 		</>
 	);
 }

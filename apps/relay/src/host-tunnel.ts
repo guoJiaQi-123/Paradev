@@ -9,6 +9,7 @@ import {
 	ALLOWED_TTL_MS,
 	type Caller,
 	DENIED_TTL_MS,
+	errorText,
 	fetchHostAccess,
 } from "./access";
 import {
@@ -188,7 +189,13 @@ export class HostTunnel extends Server<RelayEnv> {
 				hostId,
 				this.env.NEXT_PUBLIC_API_URL,
 			);
-		} catch {
+		} catch (error) {
+			console.error({
+				event: "relay.access_check_failed",
+				hostId,
+				userId: caller.userId,
+				error: errorText(error),
+			});
 			return "error";
 		}
 		console.log(
@@ -328,7 +335,7 @@ export class HostTunnel extends Server<RelayEnv> {
 			const early = this.earlyFrames.get(dial.id);
 			if (early) {
 				this.earlyFrames.delete(dial.id);
-				for (const frame of early) conn.send(frame as string | ArrayBuffer);
+				for (const frame of early) sendIfOpen(conn, frame);
 			}
 			return;
 		}
@@ -365,7 +372,7 @@ export class HostTunnel extends Server<RelayEnv> {
 			if (this.hostConn()?.id === conn.id) {
 				void this.ctx.storage.put("lastHostSeenAt", Date.now());
 			}
-			conn.send('{"type":"pong"}');
+			sendIfOpen(conn, '{"type":"pong"}');
 			return;
 		}
 
@@ -375,7 +382,8 @@ export class HostTunnel extends Server<RelayEnv> {
 		}
 
 		if (state.peer) {
-			this.getConnection(state.peer)?.send(message as string | ArrayBuffer);
+			const peer = this.getConnection(state.peer);
+			if (peer) sendIfOpen(peer, message);
 			return;
 		}
 
@@ -574,6 +582,16 @@ function retireHost(conn: Connection, code: number, reason: string): void {
 	const state = conn.state as ConnState | undefined;
 	if (state?.kind === "host") conn.setState({ ...state, retired: true });
 	closeQuietly(conn, code, reason);
+}
+
+function sendIfOpen(
+	conn: Connection,
+	message: string | ArrayBuffer | ArrayBufferView,
+): void {
+	if (conn.readyState !== WebSocket.OPEN) return;
+	try {
+		conn.send(message as string | ArrayBuffer);
+	} catch {}
 }
 
 function closeQuietly(conn: Connection, code: number, reason: string): void {

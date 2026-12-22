@@ -4,6 +4,8 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
+import { useIsScreenVisible } from "@/hooks/useIsScreenVisible";
+import { useSameMap } from "@/hooks/useSameMap";
 import { useStableHosts } from "@/hooks/useStableHosts";
 import {
 	getHostServiceClientByUrl,
@@ -62,8 +64,10 @@ const listWorkspaces = (hostUrl: string): Promise<HostWorkspaceRow[]> =>
  */
 export function useHostsWorkspaces(
 	hosts: readonly WorkspacesHost[],
+	{ pollWhileCovered = false }: { pollWhileCovered?: boolean } = {},
 ): UseHostsWorkspacesResult {
 	const queryClient = useQueryClient();
+	const polling = useIsScreenVisible() || pollWhileCovered;
 
 	const stableHosts = useStableHosts(hosts);
 
@@ -73,16 +77,18 @@ export function useHostsWorkspaces(
 		[stableHosts],
 	);
 
-	const byHost = useQueries({
+	const combined = useQueries({
 		queries: stableHosts.map((host) =>
 			hostWorkspacesQueryOptions(
 				host,
 				hostServiceUrl(host.organizationId, host.machineId),
 				listWorkspaces,
+				polling,
 			),
 		),
 		combine,
 	});
+	const byHost = useSameMap(combined);
 
 	const workspaces = useMemo(
 		() => [...byHost.values()].flatMap((state) => state.workspaces),

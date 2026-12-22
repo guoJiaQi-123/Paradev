@@ -10,10 +10,10 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type { CSSProperties } from "react";
 import { useEffect } from "react";
 import { LuColumns3, LuMessageSquare } from "react-icons/lu";
-import { ChatTab } from "renderer/routes/_authenticated/_dashboard/components/ChatTabs/components/ChatTab";
 import { useSessionTabsStore } from "renderer/routes/_authenticated/_dashboard/stores/sessionTabsStore";
 import { navigateToWorkspace } from "renderer/routes/_authenticated/_dashboard/utils/workspace-navigation";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
+import { ChatTab } from "./components/ChatTab";
 import { MAX_SPLIT_COLUMNS, parseSplitIds } from "./sessionSplit";
 
 const WORKSPACE_PATH = /^\/workspace\/([^/]+)/;

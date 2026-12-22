@@ -70,7 +70,11 @@ describe("seedSandboxAgents", () => {
 
 		const rows = db.select().from(schema.hostAgentConfigs).all();
 		expect(rows.filter((row) => row.presetId === "pdev")).toHaveLength(1);
-		expect(rows).toHaveLength(existing.length + 1);
+		const presets = [
+			...existing.map((row) => row.presetId),
+			...CLOUD_AGENT_IDS,
+		];
+		expect(rows).toHaveLength(new Set(presets).size);
 		for (const row of existing) expect(rows).toContainEqual(row);
 	});
 });

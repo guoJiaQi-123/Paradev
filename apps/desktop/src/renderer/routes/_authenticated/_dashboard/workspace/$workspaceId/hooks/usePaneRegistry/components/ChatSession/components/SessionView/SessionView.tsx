@@ -5,6 +5,7 @@ import {
 	runningTurnId as findRunningTurnId,
 	latestSessionUsage,
 	type OutboxEntry,
+	type PromptSteer,
 	presetForAnyHarness,
 	type SessionSnapshot,
 	userMessageText,
@@ -21,6 +22,8 @@ import { notRunningSessionId } from "@superset/chat/protocol";
 import {
 	useApprovals,
 	useChatSession,
+	usePendingPrompts,
+	useStoredHistory,
 	useTimeline,
 } from "@superset/chat/react";
 import { ComposerDropZone } from "@superset/chat-ui/ComposerDropZone";
@@ -35,8 +38,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { env } from "renderer/env.renderer";
 import type { TerminalAgentBinding } from "renderer/hooks/host-service/useTerminalAgentBindings";
 import { useWorkspaceHostUrl } from "renderer/hooks/host-service/useWorkspaceHostUrl";
+import { useChatSendMode } from "renderer/hooks/useChatSendMode";
 import { usePluginMentionOptions } from "renderer/hooks/usePluginMentionOptions";
 import { useStableList } from "renderer/hooks/useStableList";
+import { authClient } from "renderer/lib/auth-client";
+import { useWorkspaceEnvironment } from "renderer/routes/_authenticated/_dashboard/hooks/useWorkspaceEnvironment";
 import { useChatTurnSnapshotsEnabled } from "renderer/stores/chat-turn-snapshots";
 import type { OpenFile } from "../../../../../../types";
 import {
@@ -55,7 +61,9 @@ import { editableMessageIds, rewindTranscript } from "../../utils/messageEdit";
 import { modelDisplayName } from "../../utils/modelDisplayName";
 import { promptHistory } from "../../utils/promptHistory";
 import { railMessages } from "../../utils/railMessages";
+import { setupNotice } from "../../utils/setupNotice";
 import { splitOutbox } from "../../utils/splitOutbox";
+import { type StartFailure, startFailure } from "../../utils/startFailure";
 import { unrunPrompt } from "../../utils/unrunPrompt";
 import {
 	type AgentChoice,
@@ -64,36 +72,33 @@ import {
 	type ComposerHandle,
 	prependToDraft,
 } from "../Composer";
+import { EnvironmentSetupNotice } from "../EnvironmentSetupNotice";
 import { SessionHeader } from "../SessionHeader";
-import { SetupSessionHeader } from "../SetupSessionHeader";
 import { SubagentView } from "../SubagentView";
 import { Transcript, type TranscriptHandle } from "../Transcript";
 import { useChildrenByParent } from "../Transcript/hooks/useChildrenByParent";
 import { NestedItemsProvider } from "../Transcript/providers/NestedItemsProvider";
 import { SessionModeProvider } from "../Transcript/providers/SessionModeProvider";
 import { TranscriptPluginsProvider } from "../Transcript/providers/TranscriptPluginsProvider";
+import type { AccountSwitch, SwitchAccount } from "../UsageAccountMenu";
 import {
 	type DrawerExit,
 	WorkDrawer,
 	type WorkDrawerHandle,
 } from "../WorkDrawer";
+import { AccountLimitNotice } from "./components/AccountLimitNotice";
 import { ComposerChips } from "./components/ComposerChips";
 import { HistoryNotice } from "./components/HistoryNotice";
+import { SetupRunningNotice } from "./components/SetupRunningNotice";
 import { SubagentNotice } from "./components/SubagentNotice";
 import { TranscriptLoadState } from "./components/TranscriptLoadState";
-import {
-	type SwitchAccount,
-	type SwitchableAgent,
-	UsageLimitNotice,
-} from "./components/UsageLimitNotice";
+import { UsageLimitNotice } from "./components/UsageLimitNotice";
 import { useAgentSignIn } from "./hooks/useAgentSignIn";
 import { useFailureRecovery } from "./hooks/useFailureRecovery";
 import { useLaunchPromptDelivered } from "./hooks/useLaunchPromptDelivered";
 import { useMainSend } from "./hooks/useMainSend";
 import { useMoveToBackground } from "./hooks/useMoveToBackground";
-import { usePendingPrompts } from "./hooks/usePendingPrompts";
 import { useRestoreUnsentPrompts } from "./hooks/useRestoreUnsentPrompts";
-import { useStoredHistory } from "./hooks/useStoredHistory";
 import { useSubagentNavigation } from "./hooks/useSubagentNavigation";
 import { useSubagentTarget } from "./hooks/useSubagentTarget";
 import { contentDraft } from "./utils/contentDraft";
@@ -134,6 +139,7 @@ export function SessionView({
 	onStartNewChat,
 	onUserPrompt,
 	onSessionState,
+	onStartFailed,
 	openDiff,
 	openFile,
 	openPage,
@@ -143,6 +149,7 @@ export function SessionView({
 	terminalId,
 	onNewChat,
 	workspaceId,
+	hostReady,
 }: {
 	client: SessionClient;
 	chatKey: string;
@@ -164,6 +171,8 @@ export function SessionView({
 	onPendingPromptsSent: () => void;
 	onLaunchPromptDelivered?: () => void;
 	onSessionState?: (session: SessionState | null) => void;
+	/** The agent failed to start, before it answered anything. */
+	onStartFailed?: (failure: StartFailure | null) => void;
 	/** The mode the user picked, so a resumed session can start in it again. */
 	onModeChange?: (modeId: string) => void;
 	onSwitchAccount?: SwitchAccount;
@@ -213,6 +222,7 @@ export function SessionView({
 	/** Opens the pane header's chat history picker, as `/resume` does. */
 	onOpenHistory?: () => void;
 	onNewChat?: () => void;
+	hostReady?: boolean;
 }) {
 	const { t } = useLingui();
 	const snapshotWorktree = useChatTurnSnapshotsEnabled();
@@ -220,6 +230,7 @@ export function SessionView({
 		client,
 		sendEnabled: held === undefined,
 		snapshotWorktree,
+		hostReady,
 	});
 	const composerRef = useRef<ComposerHandle>(null);
 	const drawerRef = useRef<WorkDrawerHandle>(null);
@@ -307,7 +318,7 @@ export function SessionView({
 
 	const configOptions = session.snapshot.session?.configOptions;
 
-	usePendingPrompts({
+	const { clientIds: pendingIds } = usePendingPrompts({
 		held: held !== undefined,
 		onSent: onPendingPromptsSent,
 		prompts: pendingPrompts,
@@ -319,6 +330,14 @@ export function SessionView({
 	useEffect(() => {
 		onSessionState?.(sessionState ?? null);
 	}, [sessionState, onSessionState]);
+
+	const failedStart = useMemo(
+		() => (onStartFailed ? startFailure(session.snapshot, outbox) : null),
+		[onStartFailed, session.snapshot, outbox],
+	);
+	useEffect(() => {
+		onStartFailed?.(failedStart);
+	}, [failedStart, onStartFailed]);
 
 	const runningTurnId = useMemo(
 		() => findRunningTurnId(session.snapshot.turns),
@@ -376,7 +395,9 @@ export function SessionView({
 		}
 		return null;
 	}, [snapshotItems]);
-	useLaunchPromptDelivered(snapshotItems, onLaunchPromptDelivered);
+	const workspaceEnvironment = useWorkspaceEnvironment(workspaceId);
+	const { data: authSession } = authClient.useSession();
+	useLaunchPromptDelivered(session.snapshot.turns, onLaunchPromptDelivered);
 	const queuedPrompts = useStableList(
 		useMemo(
 			() => deriveQueuedPrompts({ items: snapshotItems }),
@@ -385,6 +406,10 @@ export function SessionView({
 	);
 
 	const focusComposer = useCallback(() => composerRef.current?.focus(), []);
+	const insertSetupPrompt = useCallback(
+		(prompt: string) => composerRef.current?.insertPrompt(prompt),
+		[],
+	);
 	const quoteInComposer = useCallback(
 		(text: string) => composerRef.current?.addQuote(text),
 		[],
@@ -401,23 +426,32 @@ export function SessionView({
 			drawerRef.current?.focusLast(options) ?? false,
 		[],
 	);
+	const steerFirstQueued = useCallback(
+		() => drawerRef.current?.steerFirst(),
+		[],
+	);
 	const timelineRef = useRef(timeline);
 	timelineRef.current = timeline;
 	const snapshotRef = useRef(session.snapshot);
 	snapshotRef.current = session.snapshot;
+	const onForkRef = useRef(onFork);
+	onForkRef.current = onFork;
+	const agentLabelRef = useRef(agentLabel);
+	agentLabelRef.current = agentLabel;
+	// Every transcript row receives this, so a new identity re-renders them all.
 	const forkWithTranscript = useCallback(
 		(target: ChatForkTarget, fromItemId?: string) =>
-			onFork?.(
+			onForkRef.current?.(
 				target,
 				buildChatHandoffTranscript(
 					timelineRef.current,
 					snapshotRef.current,
-					agentLabel ?? "Agent",
+					agentLabelRef.current ?? "Agent",
 					fromItemId,
 				),
 				fromItemId,
 			),
-		[onFork, agentLabel],
+		[],
 	);
 	const agentSwitcher = useMemo<AgentSwitcher | undefined>(
 		() =>
@@ -518,7 +552,7 @@ export function SessionView({
 	const sendKeepingDraft = useCallback(
 		(
 			content: UserContent[],
-			options: { expectedTurnId: string } | undefined,
+			options: PromptSteer | undefined,
 			draft: ComposerDraft,
 		) => {
 			const entry = sendPrompt(content, options);
@@ -527,6 +561,7 @@ export function SessionView({
 		},
 		[sendPrompt],
 	);
+	const softSteer = useChatSendMode() === "steer";
 	const onSend = useMainSend({
 		approvals: session.history === "loaded" ? approvals : NO_APPROVALS,
 		holdPrompt,
@@ -536,6 +571,7 @@ export function SessionView({
 		respondToApproval,
 		runningTurnId,
 		sendPrompt: sendKeepingDraft,
+		softSteer,
 	});
 	const {
 		focusedId: focusedSubagentId,
@@ -686,41 +722,39 @@ export function SessionView({
 	const limit = sessionState?.usageLimit;
 	const respondToUsageLimit = session.respondToUsageLimit;
 	const hostUrl = useWorkspaceHostUrl(workspaceId);
+	const sending = outbox.some((entry) => entry.state === "inflight");
+	const accountSwitch = useMemo<AccountSwitch | undefined>(() => {
+		const preset = harness ? presetForAnyHarness(harness) : undefined;
+		if (preset !== "claude" && preset !== "codex") return undefined;
+		return {
+			agent: preset,
+			hostUrl,
+			workspaceId,
+			sessionAccount,
+			onSwitch: sending ? undefined : onSwitchAccount,
+		};
+	}, [harness, hostUrl, workspaceId, sessionAccount, onSwitchAccount, sending]);
 	const usageLimit = useMemo(() => {
 		if (!limit) return undefined;
-		const preset = harness ? presetForAnyHarness(harness) : undefined;
-		const agent: SwitchableAgent | undefined =
-			preset === "claude" ? "claude" : preset === "codex" ? "codex" : undefined;
 		return {
 			limit,
 			respond: respondToUsageLimit,
 			modelLabel: limit.model
 				? modelDisplayName(limit.model, configOptions ?? [])
 				: undefined,
-			agent,
-			hostUrl,
-			sessionAccount,
-			onSwitchAccount,
 		};
-	}, [
-		limit,
-		respondToUsageLimit,
-		harness,
-		configOptions,
-		hostUrl,
-		onSwitchAccount,
-		sessionAccount,
-	]);
+	}, [limit, respondToUsageLimit, configOptions]);
 
 	const heldQueued = held?.queued;
 	const heldLaunched = held?.launched;
 	const heldOutbox = useMemo(
 		() =>
-			heldOutboxEntries(heldQueued ?? [], {
-				launched: heldLaunched,
-				items: snapshotItems,
-			}),
-		[heldLaunched, heldQueued, snapshotItems],
+			heldOutboxEntries(
+				heldQueued ?? [],
+				{ launched: heldLaunched, items: snapshotItems },
+				heldQueued === pendingPrompts ? pendingIds : [],
+			),
+		[heldLaunched, heldQueued, snapshotItems, pendingPrompts, pendingIds],
 	);
 	const transcriptOutbox = useMemo(
 		() =>
@@ -739,6 +773,7 @@ export function SessionView({
 	const { failureActions, onSetConfigOption, onModelPickerOpenChange } =
 		useFailureRecovery({
 			agentBusy: runningTurnId !== null || outbox.length > 0,
+			accountSwitch,
 			blocked:
 				!loaded ||
 				booting ||
@@ -762,6 +797,17 @@ export function SessionView({
 	const composerQueue = held ? undefined : promptQueue;
 	const drawerQueue = subagent.target === undefined ? composerQueue : undefined;
 
+	const shownSetupNotice =
+		subagent.target === undefined
+			? setupNotice(workspaceEnvironment, authSession?.user?.id, {
+					targetEnvironmentId: setupEnvironment,
+					turnRunning: runningTurnId !== null,
+					waitsForUser: approvals.length > 0,
+					hasMessages:
+						!loaded || timeline.length > 0 || transcriptOutbox.length > 0,
+				})
+			: null;
+
 	const subagentNotice = subagent.target && (
 		<SubagentNotice
 			agentLabel={agentLabel}
@@ -773,14 +819,14 @@ export function SessionView({
 	);
 	const usageLimitNotice = usageLimit && !held && (
 		<UsageLimitNotice
-			agent={usageLimit.agent}
-			hostUrl={usageLimit.hostUrl}
+			accountSwitch={accountSwitch}
 			limit={usageLimit.limit}
 			modelLabel={usageLimit.modelLabel}
 			onRespond={usageLimit.respond}
-			onSwitchAccount={usageLimit.onSwitchAccount}
-			sessionAccount={usageLimit.sessionAccount}
 		/>
+	);
+	const setupRunningNotice = shownSetupNotice === "running" && (
+		<SetupRunningNotice />
 	);
 
 	// w-full because the pane lays its children out in a row: without it this
@@ -814,9 +860,6 @@ export function SessionView({
 						session={session.snapshot.session}
 					/>
 				)}
-				{setupEnvironment && (
-					<SetupSessionHeader environmentId={setupEnvironment} />
-				)}
 				{session.history !== "loaded" && (
 					<HistoryNotice
 						failed={session.history === "failed"}
@@ -847,14 +890,12 @@ export function SessionView({
 												hasOlder={session.hasOlder}
 												isActive={isActive}
 												onCloseFind={focusComposer}
-												onDiscardPrompt={session.discardPrompt}
 												onFork={onFork ? forkWithTranscript : undefined}
 												onLoadOlder={loadOlder}
 												onRequestItemBodies={session.requestItemBodies}
 												onRespond={onRespond}
 												onMessageRevealed={clearRevealMessage}
 												onQuote={quoteInComposer}
-												onRetryPrompt={session.retryPrompt}
 												outbox={transcriptOutbox}
 												ref={transcriptRef}
 												revealMessageId={revealMessageId}
@@ -870,7 +911,6 @@ export function SessionView({
 							<TranscriptLoadState
 								empty={timeline.length === 0 && transcriptOutbox.length === 0}
 								loading={!loaded}
-								unreachable={session.unreachable}
 							/>
 						)}
 						{!focusedSubagentId && rail.length > 1 && (
@@ -897,6 +937,18 @@ export function SessionView({
 						terminalId={terminalId}
 					/>
 				)}
+				{shownSetupNotice === "offer" && (
+					<EnvironmentSetupNotice
+						workspaceId={workspaceId}
+						onSetUp={insertSetupPrompt}
+					/>
+				)}
+				{!usageLimitNotice && terminalId && (
+					<AccountLimitNotice
+						terminalId={terminalId}
+						workspaceId={workspaceId}
+					/>
+				)}
 				<WorkDrawer
 					notice={
 						subagentNotice || usageLimitNotice ? (
@@ -914,6 +966,7 @@ export function SessionView({
 							</>
 						) : undefined
 					}
+					status={setupRunningNotice || undefined}
 					onExit={returnToComposer}
 					paneRef={paneRef}
 					queue={drawerQueue}
@@ -939,6 +992,7 @@ export function SessionView({
 					onCancelTurn={onCancelTurn}
 					escapeGoesBack={focusedSubagentId !== null}
 					onEnterDrawer={enterDrawer}
+					onSteerQueued={subagent.target ? undefined : steerFirstQueued}
 					onSend={broadcast.send}
 					target={subagent.target}
 					onDraftBlocked={subagent.target ? onSubagentDraftBlocked : undefined}
@@ -953,7 +1007,6 @@ export function SessionView({
 					onFork={onFork ? forkWithTranscript : undefined}
 					canForkToWorktree={canForkToWorktree}
 					onOpenFind={focusedSubagentId ? undefined : openFind}
-					usageLimited={!held && usageLimit !== undefined}
 					workspaceId={workspaceId}
 				/>
 			</ComposerDropZone>
