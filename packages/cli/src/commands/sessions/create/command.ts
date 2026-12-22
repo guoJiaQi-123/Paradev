@@ -21,6 +21,9 @@ export default command({
 		mode: string().desc(
 			"Launch mode for this chat session (agent-specific; omit to use the agent default)",
 		),
+		reportTo: string().desc(
+			"Chat that gets the final message as a prompt when the work ends: a chat session ID, or $SUPERSET_TERMINAL_ID from inside a chat",
+		),
 		attachmentId: string()
 			.variadic()
 			.desc("Pre-uploaded attachment UUID; pass --attachment-id repeatedly"),
@@ -50,6 +53,7 @@ export default command({
 				prompt: options.prompt ?? undefined,
 				model: options.model ?? undefined,
 				mode: options.mode ?? undefined,
+				reportTo: options.reportTo ?? undefined,
 				attachmentIds: [...(options.attachmentId ?? []), ...uploadedIds],
 				openInDesktop: true,
 			},

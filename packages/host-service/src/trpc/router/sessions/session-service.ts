@@ -25,6 +25,7 @@ export const createChatSessionSchema = z
 		continueSessionId: z.string().min(1).optional(),
 		attachmentIds: z.array(z.string().uuid()).optional(),
 		commandId: z.string().uuid().optional(),
+		reportTo: z.string().min(1).optional(),
 	})
 	.strict()
 	.refine((input) => !(input.resumeSessionId && input.continueSessionId), {

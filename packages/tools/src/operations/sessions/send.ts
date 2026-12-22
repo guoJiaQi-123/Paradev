@@ -3,6 +3,7 @@ import { ToolError } from "../../errors";
 import { defineOperation } from "../../operation";
 import {
 	callSessions,
+	reportToInput,
 	sessionIdInput,
 	workspaceSessionInput,
 } from "./host-sessions";
@@ -28,6 +29,7 @@ export const sessionsSend = defineOperation({
 			.describe(
 				"What to do when the agent is mid-turn: `queue` (default) waits for the turn to end, `steer` delivers the prompt now.",
 			),
+		reportTo: reportToInput,
 	}),
 	async run(input, ctx) {
 		if (!input.prompt.trim()) {
@@ -49,6 +51,7 @@ export const sessionsSend = defineOperation({
 				sessionId: resumed.sessionId,
 				prompt: input.prompt,
 				...(input.mode ? { mode: input.mode } : {}),
+				...(input.reportTo ? { reportTo: input.reportTo } : {}),
 			}),
 		);
 		return { ...result, sessionId: resumed.sessionId };

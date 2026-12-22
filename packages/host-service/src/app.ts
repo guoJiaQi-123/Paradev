@@ -68,6 +68,7 @@ import {
 	resumeSandboxStartHookRun,
 	runSandboxSelfSeed,
 } from "./runtime/sandbox-self-seed";
+import { createSessionReports } from "./session-reports";
 import {
 	isAgentTerminalAlive,
 	registerWorkspaceTerminalRoute,
@@ -87,6 +88,7 @@ import {
 	disposeLocalMobileDevices,
 	startLocalMobileDeviceCleanup,
 } from "./trpc/router/mobile";
+import { restartStoppedChat } from "./trpc/router/sessions/session-service";
 import {
 	resumeCrashedAgentSessions,
 	resumeSessionDepsFor,
@@ -355,6 +357,12 @@ export function createApp(options: CreateAppOptions): CreateAppResult {
 		onStopped: notifyRoomStopped,
 	});
 
+	const sessionReports = createSessionReports({
+		file: join(resolveAppHomeDir(), "session-reports.json"),
+		chat: () => chatV3.runtime(),
+		restart: (session) => restartStoppedChat(chatAgentContext, session),
+	});
+
 	const chatSync = createChatSync({
 		runtime: () => chatV3.existingRuntime(),
 		api,
@@ -373,6 +381,7 @@ export function createApp(options: CreateAppOptions): CreateAppResult {
 			keepPaused: () => chatV3.keepClosedMidTurnPaused(),
 		},
 		discussionRooms,
+		sessionReports,
 	};
 
 	// Chat v3 runtime. Registered unconditionally:
@@ -404,7 +413,10 @@ export function createApp(options: CreateAppOptions): CreateAppResult {
 				workspaceId: scopeId,
 				occurredAt,
 			}),
-		onAppend: (envelope) => chatSync.noteAppend(envelope),
+		onAppend: (envelope) => {
+			chatSync.noteAppend(envelope);
+			sessionReports.note(envelope);
+		},
 	});
 	// A box whose owner has it keeps its chats in the cloud as they happen; a
 	// machine someone owns pushes a chat only when it moves.
@@ -423,6 +435,15 @@ export function createApp(options: CreateAppOptions): CreateAppResult {
 		chatV3.resumeAfterUpdate();
 	} catch (error) {
 		console.warn("[host-service] chat resume after update failed:", error);
+	}
+	const owingReports = sessionReports.load();
+	if (owingReports.length > 0) {
+		// Like a room's participants, they go on without anyone asking.
+		void chatV3
+			.resumeClosedMidTurn(owingReports)
+			.catch((error) =>
+				console.warn("[host-service] chat workers not resumed:", error),
+			);
 	}
 
 	// Startup sweeps run in the background so they don't block server

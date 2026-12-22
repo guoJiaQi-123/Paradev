@@ -4,6 +4,7 @@ import {
 	callSessions,
 	desktopTabNote,
 	openSessionTab,
+	reportToInput,
 	workspaceSessionInput,
 } from "./host-sessions";
 
@@ -57,6 +58,7 @@ export const sessionsCreate = defineOperation({
 			.describe(
 				"Host-scoped attachment UUIDs. The host resolves them to paths and gives them to the agent.",
 			),
+		reportTo: reportToInput,
 		openInDesktop: z
 			.boolean()
 			.optional()
@@ -77,6 +79,7 @@ export const sessionsCreate = defineOperation({
 				attachmentIds: input.attachmentIds?.length
 					? input.attachmentIds
 					: undefined,
+				...(input.reportTo ? { reportTo: input.reportTo } : {}),
 			}),
 		);
 		const openedInDesktop = input.openInDesktop

@@ -13,6 +13,7 @@ import type { AgentJobRunner } from "./runtime/agent-jobs";
 import type { WorkspaceFilesystemManager } from "./runtime/filesystem";
 import type { GitCredentialProvider, GitFactory } from "./runtime/git";
 import type { PullRequestRuntimeManager } from "./runtime/pull-requests";
+import type { SessionReports } from "./session-reports";
 import type { TerminalAgentStore } from "./terminal-agents";
 import type { ExecGh } from "./trpc/router/workspace-creation/utils/exec-gh";
 
@@ -32,6 +33,7 @@ export interface HostServiceRuntime {
 	};
 	agentJobs?: AgentJobRunner;
 	discussionRooms?: RoomEngine;
+	sessionReports?: SessionReports;
 }
 
 export interface HostServiceContext {

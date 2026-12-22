@@ -140,7 +140,8 @@ export type ChatV3Mount = {
 	recordUnfinished(): void;
 	resumeAfterUpdate(): void;
 	closedMidTurn(): ClosedMidTurnChat[];
-	resumeClosedMidTurn(): Promise<number>;
+	/** Every chat waiting, or only these. */
+	resumeClosedMidTurn(sessionIds?: string[]): Promise<number>;
 	keepClosedMidTurnPaused(): void;
 	dispose(): Promise<void>;
 };
@@ -273,7 +274,7 @@ export function createChatV3Mount(options: {
 			recordClosed();
 		},
 		closedMidTurn: () => closedChats.list(),
-		resumeClosedMidTurn: () => closedChats.resume(),
+		resumeClosedMidTurn: (sessionIds) => closedChats.resume(sessionIds),
 		keepClosedMidTurnPaused: () => closedChats.keepPaused(),
 		recordUnfinished: () => {
 			if (!built || !recordUnfinishedChats(built, markerPath)) {

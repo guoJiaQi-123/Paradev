@@ -8,6 +8,7 @@ import {
 	chatMarks,
 	readFirstPrompts,
 } from "../../../chat-marks";
+import type { HostServiceContext } from "../../../types";
 import { protectedProcedure, queryProcedure, router } from "../../index";
 import {
 	chatLaunchTarget,
@@ -30,6 +31,18 @@ const sessionInput = z.object({
 	workspaceId: z.string().uuid(),
 	sessionId: z.string().min(1),
 });
+
+/** The chat a worker reports to, named by its ID or its terminal's. */
+function reportTarget(ctx: Pick<HostServiceContext, "runtime">, id: string) {
+	const reports = ctx.runtime.sessionReports;
+	const parentSessionId = reports?.resolveParent(id);
+	if (!reports || !parentSessionId)
+		throw new TRPCError({
+			code: "NOT_FOUND",
+			message: `No chat ${id} on this host. Pass a chat session ID, or $SUPERSET_TERMINAL_ID from inside a running chat.`,
+		});
+	return { reports, parentSessionId };
+}
 
 export const sessionsRouter = router({
 	closedMidTurn: queryProcedure.query(
@@ -60,7 +73,16 @@ export const sessionsRouter = router({
 	create: protectedProcedure
 		.input(createChatSessionSchema)
 		.mutation(async ({ ctx, input }) => {
+			const report = input.reportTo && reportTarget(ctx, input.reportTo);
 			const created = await createChatSessionInWorkspace(ctx, input);
+			if (report)
+				report.reports.expect({
+					parentSessionId: report.parentSessionId,
+					childSessionId: created.sessionId,
+					workspaceId: input.workspaceId,
+					askedSeq: 0,
+					prompt: input.prompt,
+				});
 			reactivateWorkspace(ctx, requireSessionWorkspace(ctx, input.workspaceId));
 			return created;
 		}),
@@ -160,6 +182,7 @@ export const sessionsRouter = router({
 				prompt: z.string().min(1),
 				commandId: z.string().uuid().optional(),
 				mode: z.enum(["queue", "steer"]).optional(),
+				reportTo: z.string().min(1).optional(),
 			}),
 		)
 		.mutation(({ ctx, input }) => {
@@ -174,6 +197,13 @@ export const sessionsRouter = router({
 					message:
 						"This chat session is stopped. Resume it before sending a prompt.",
 				});
+			const report = input.reportTo && reportTarget(ctx, input.reportTo);
+			if (report && report.parentSessionId === input.sessionId)
+				throw new TRPCError({
+					code: "BAD_REQUEST",
+					message: "A chat cannot report to itself.",
+				});
+			const askedSeq = chat.journal.cursor(input.sessionId).seq;
 			const commandId = input.commandId ?? crypto.randomUUID();
 			const turn =
 				input.mode === "steer" ? chat.live.get(input.sessionId)?.turn : null;
@@ -185,8 +215,23 @@ export const sessionsRouter = router({
 				content: [{ type: "text", text: input.prompt }],
 				...(steered ? { steer: { expectedTurnId: turn.id } } : {}),
 			});
+			if (report)
+				report.reports.expect({
+					parentSessionId: report.parentSessionId,
+					childSessionId: input.sessionId,
+					workspaceId: input.workspaceId,
+					askedSeq,
+					prompt: input.prompt,
+				});
 			reactivateWorkspace(ctx, requireSessionWorkspace(ctx, input.workspaceId));
 			return { ...result, steered };
+		}),
+	/** The chats that owe this one a report, and those that gave it. */
+	reports: protectedProcedure
+		.input(z.object({ sessionId: z.string().min(1) }))
+		.query(({ ctx, input }) => {
+			const { reports, parentSessionId } = reportTarget(ctx, input.sessionId);
+			return reports.list(parentSessionId);
 		}),
 	close: protectedProcedure.input(sessionInput).mutation(({ ctx, input }) => {
 		const { chat } = requireChatSession(

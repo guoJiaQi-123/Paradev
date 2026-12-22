@@ -20,6 +20,7 @@ export function createClosedMidTurn(options: {
 }) {
 	const chats = new Map<string, ClosedChat>();
 	let resuming: Promise<number> | null = null;
+	let resumingSome: Promise<number> = Promise.resolve(0);
 	const forget = (sessionId: string) => {
 		if (chats.delete(sessionId)) options.onChange?.();
 	};
@@ -76,9 +77,10 @@ export function createClosedMidTurn(options: {
 		await runtime.commands.closeSession({ sessionId: chat.sessionId });
 	};
 
-	const resumeAll = async (): Promise<number> => {
+	const resumeAll = async (only?: string[]): Promise<number> => {
 		let resumed = 0;
 		for (const chat of [...chats.values()]) {
+			if (only && !only.includes(chat.sessionId)) continue;
 			const paused = pausedIn(chat);
 			if (!paused) {
 				forget(chat.sessionId);
@@ -124,10 +126,18 @@ export function createClosedMidTurn(options: {
 		},
 
 		/** Calls that overlap share one pass, so no chat is resumed twice. */
-		resume(): Promise<number> {
-			resuming ??= resumeAll().finally(() => {
-				resuming = null;
-			});
+		resume(only?: string[]): Promise<number> {
+			if (only) {
+				resumingSome = Promise.all([resumingSome, resuming]).then(() =>
+					resumeAll(only),
+				);
+				return resumingSome;
+			}
+			resuming ??= resumingSome
+				.then(() => resumeAll())
+				.finally(() => {
+					resuming = null;
+				});
 			return resuming;
 		},
 

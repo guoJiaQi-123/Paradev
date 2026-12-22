@@ -167,7 +167,14 @@ superset sessions close --local --workspace WORKSPACE_ID --session CHAT_SESSION_
 superset sessions resume --local --workspace WORKSPACE_ID --session CHAT_SESSION_ID
 superset sessions import --local --workspace WORKSPACE_ID --agent claude --native-session PROVIDER_SESSION_ID
 superset sessions search "acpAdapter upload" --limit 10
+superset sessions create --local --workspace WORKSPACE_ID --agent claude --prompt "Fix it" --report-to "$SUPERSET_TERMINAL_ID"
+superset sessions reports --local --workspace WORKSPACE_ID --session "$SUPERSET_TERMINAL_ID"
 ```
+
+`--report-to` (on `create` and `send`) names a chat on the same host. When the work ends, the host
+sends that chat the final message as a prompt, so an agent that hands out work ends its turn and
+does not poll. The host keeps what is owed in `$SUPERSET_HOME_DIR/session-reports.json`, so a
+restart loses nothing; `sessions reports` lists it.
 
 `sessions search` asks the cloud API, not a host: it finds your chats that are stored in the cloud,
 which are every chat on a cloud workspace, every chat moved there, and every chat whose move started

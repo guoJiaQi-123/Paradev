@@ -15,6 +15,14 @@ export const sessionIdInput = z
 		"Paradev chat session id, as returned by sessions_list or sessions_create.",
 	);
 
+export const reportToInput = z
+	.string()
+	.min(1)
+	.optional()
+	.describe(
+		"Chat on the same host that gets this session's final message as a prompt when the work ends, so it can end its turn instead of waiting. Its chat session ID, or from inside a chat the value of $SUPERSET_TERMINAL_ID.",
+	);
+
 export async function callSessions<T>(call: () => Promise<T>): Promise<T> {
 	try {
 		return await call();

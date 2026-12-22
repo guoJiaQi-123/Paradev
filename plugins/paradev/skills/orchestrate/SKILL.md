@@ -20,6 +20,7 @@ Use the Paradev MCP tools when they are in your tool list, else the CLI:
 | Cloud workspace | `workspaces_create` with `environment`, `name`, `branch` | `workspaces create --environment` |
 | Dispatch | `agents_create` with `workspaceId`, `agent`, `prompt` (and `hostId`) | `agents create` |
 | Read, send, close | `terminals_read`, `terminals_send`, `terminals_close` | `terminals read/send/close` |
+| Dispatch with a report back | `sessions_create`, `sessions_send` with `reportTo`; `sessions_reports` | `sessions create/send --report-to`, `sessions reports` |
 | Run summary | `pages_publish` | `pages publish` |
 
 CLI only: `agents wait`, `terminals send --keys`, `terminals wait`, `terminals attach`, `snapshot`, `panes`, `notifications show`, `hosts add`, `hosts wake`, `workspaces pull-requests`, `workspaces sleep`. With MCP only, poll `terminals_read`.
@@ -66,7 +67,21 @@ needs: <decision, access, or dependency required>
 
 The envelope is only text on the screen. A missing or malformed one means: read the full output yourself.
 
+## Dispatch and let workers report back
+
+When you run as a chat, and the workers are chats on the same host, do not poll. The host sends you each worker's final message as a new prompt when its work ends, also after a restart.
+
+1. For each ready task: `paradev ws create --local --name <name> --branch <branch> --json`, then `paradev sessions create --local --workspace <id> --agent <id> --prompt "<prompt>" --report-to "$SUPERSET_TERMINAL_ID" --json`.
+2. Dispatch every ready task, tell the user what runs, then end your turn. Do not wait, sleep or read in a loop.
+3. A prompt that starts with `[Paradev] Report from the chats you started` is a report, not the user. It gives each worker's state (`done`, `failed`, `stopped`), its workspace and session, and its final message. Go on with "Advance" below, dispatch what is now ready, and end your turn again.
+4. Send more work with `paradev sessions send --local --workspace <id> --session <sessionId> --prompt "<text>" --report-to "$SUPERSET_TERMINAL_ID"`; without `--report-to` its next answer is not reported.
+5. If you lose track, `paradev sessions reports --local --workspace "$SUPERSET_WORKSPACE_ID" --session "$SUPERSET_TERMINAL_ID" --json` lists every worker, what it was asked, its state and its answer.
+
+`done` only means that the worker's turn ended: check the envelope. If `--report-to` is an unknown option or is refused, monitor the workers yourself as below.
+
 ## Dispatch and monitor
+
+Use this for terminal workers, workers on another host, or when you run in a terminal.
 
 All commands below take `--workspace <id>` plus `--host <id>` or `--local`, and `--json`.
 

@@ -16,6 +16,9 @@ export default command({
 			.desc(
 				"When the agent is mid-turn: queue (default) waits for the turn to end, steer delivers the prompt now",
 			),
+		reportTo: string().desc(
+			"Chat that gets the final message as a prompt when the work ends: a chat session ID, or $SUPERSET_TERMINAL_ID from inside a chat",
+		),
 	},
 	run: async ({ ctx, options }) => {
 		if (!options.prompt.trim()) {
@@ -35,6 +38,7 @@ export default command({
 				sessionId: options.session,
 				prompt: options.prompt,
 				mode: options.mode ?? undefined,
+				reportTo: options.reportTo ?? undefined,
 			},
 			tools,
 		);
