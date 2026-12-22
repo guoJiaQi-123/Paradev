@@ -1,21 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import {
-	type OAuthClientProvider,
-	type OAuthDiscoveryState,
-	UnauthorizedError,
-} from "@modelcontextprotocol/sdk/client/auth.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import type {
-	OAuthClientInformationMixed,
-	OAuthClientMetadata,
-	OAuthTokens,
-} from "@modelcontextprotocol/sdk/shared/auth.js";
 import { shell } from "electron";
+import { SharedAuthProvider } from "./shared-auth";
 
 /**
  * One long-lived MCP client for the Miaoda project-docs app, talking HTTP
@@ -25,16 +16,11 @@ import { shell } from "electron";
  */
 export const MCP_URL = "https://bytedance.feishuapp.com/mcp/app_17ht39p2fw7";
 
-// The token store mcp-remote (used by the project-html-docs skill) keeps, in
-// its own format, so one Feishu login serves both Paradev and agents.
 const AUTH_PREFIX = join(
 	process.env.MCP_REMOTE_CONFIG_DIR || join(homedir(), ".mcp-auth"),
 	"mcp-remote-v1",
 	createHash("md5").update(MCP_URL).digest("hex"),
 );
-const TOKENS_FILE = `${AUTH_PREFIX}_tokens.json`;
-const CLIENT_FILE = `${AUTH_PREFIX}_client_info.json`;
-const DEFAULT_REDIRECT = "http://localhost:20631/oauth/callback";
 const LOGIN_TIMEOUT_MS = 5 * 60_000;
 
 export class NeedsLoginError extends Error {
@@ -43,89 +29,7 @@ export class NeedsLoginError extends Error {
 	}
 }
 
-async function readJson<T>(file: string): Promise<T | undefined> {
-	try {
-		return JSON.parse(await readFile(file, "utf8")) as T;
-	} catch {
-		return undefined;
-	}
-}
-
-async function writeJson(file: string, value: unknown) {
-	await mkdir(join(AUTH_PREFIX, ".."), { recursive: true, mode: 0o700 });
-	const tmp = `${file}.${process.pid}.tmp`;
-	await writeFile(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
-	await rename(tmp, file);
-}
-
-class SharedAuthProvider implements OAuthClientProvider {
-	/** Set only while the user is logging in; background calls never open a browser. */
-	onRedirect: ((url: URL) => void) | null = null;
-	private redirect = DEFAULT_REDIRECT;
-	private verifier = "";
-	private discovery: OAuthDiscoveryState | undefined;
-
-	get redirectUrl() {
-		return this.redirect;
-	}
-
-	get clientMetadata(): OAuthClientMetadata {
-		return {
-			client_name: "Paradev Project Docs",
-			redirect_uris: [this.redirect],
-			grant_types: ["authorization_code", "refresh_token"],
-			response_types: ["code"],
-			token_endpoint_auth_method: "none",
-		};
-	}
-
-	async clientInformation() {
-		const info = await readJson<
-			OAuthClientInformationMixed & { redirect_uris?: string[] }
-		>(CLIENT_FILE);
-		// Reuse the port the client was registered with; the callback must match it.
-		if (info?.redirect_uris?.[0]) this.redirect = info.redirect_uris[0];
-		return info;
-	}
-
-	saveClientInformation(info: OAuthClientInformationMixed) {
-		return writeJson(CLIENT_FILE, info);
-	}
-
-	// Read on every request: mcp-remote may have refreshed the token meanwhile.
-	tokens() {
-		return readJson<OAuthTokens>(TOKENS_FILE);
-	}
-
-	saveTokens(tokens: OAuthTokens) {
-		const expiresAt = tokens.expires_in
-			? Date.now() + tokens.expires_in * 1000
-			: undefined;
-		return writeJson(TOKENS_FILE, { ...tokens, expires_at: expiresAt });
-	}
-
-	redirectToAuthorization(url: URL) {
-		this.onRedirect?.(url);
-	}
-
-	saveCodeVerifier(verifier: string) {
-		this.verifier = verifier;
-	}
-
-	codeVerifier() {
-		return this.verifier;
-	}
-
-	saveDiscoveryState(state: OAuthDiscoveryState) {
-		this.discovery = state;
-	}
-
-	discoveryState() {
-		return this.discovery;
-	}
-}
-
-const provider = new SharedAuthProvider();
+const provider = new SharedAuthProvider(AUTH_PREFIX);
 let connecting: Promise<Client> | null = null;
 
 async function openClient(transport: StreamableHTTPClientTransport) {
@@ -137,12 +41,18 @@ async function openClient(transport: StreamableHTTPClientTransport) {
 function newTransport() {
 	return new StreamableHTTPClientTransport(new URL(MCP_URL), {
 		authProvider: provider,
+		fetch: provider.fetch,
 	});
 }
 
-function friendlyError(err: unknown): Error {
+async function friendlyError(err: unknown): Promise<Error> {
 	if (err instanceof NeedsLoginError) return err;
-	if (err instanceof UnauthorizedError) return new NeedsLoginError();
+	if (err instanceof UnauthorizedError) {
+		// A login the server refused is gone from disk; one still there was only unreachable.
+		return (await provider.tokens())
+			? new Error("飞书登录续期没有成功，请稍后点刷新重试")
+			: new NeedsLoginError();
+	}
 	const message = err instanceof Error ? err.message : String(err);
 	if (
 		/fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|network/i.test(message)
@@ -157,9 +67,9 @@ function getClient(): Promise<Client> {
 		// Without a token the server would only answer 401; skip that round trip.
 		if (!(await provider.tokens())) throw new NeedsLoginError();
 		return openClient(newTransport());
-	})().catch((err) => {
+	})().catch(async (err) => {
 		connecting = null;
-		throw friendlyError(err);
+		throw await friendlyError(err);
 	});
 	return connecting;
 }
@@ -186,7 +96,7 @@ export async function callTool(
 	} catch (err) {
 		// The server keeps no session, so a fresh client next time is always safe.
 		connecting = null;
-		throw friendlyError(err);
+		throw await friendlyError(err);
 	}
 	const blocks = Array.isArray(result.content) ? result.content : [];
 	const text = blocks
@@ -274,7 +184,7 @@ export async function login(): Promise<Record<string, unknown>> {
 			await connecting;
 		} catch (err) {
 			connecting = null;
-			if (!(err instanceof UnauthorizedError)) throw friendlyError(err);
+			if (!(err instanceof UnauthorizedError)) throw await friendlyError(err);
 			await transport.finishAuth(await callback.code);
 		}
 		return await callTool("session", {});
