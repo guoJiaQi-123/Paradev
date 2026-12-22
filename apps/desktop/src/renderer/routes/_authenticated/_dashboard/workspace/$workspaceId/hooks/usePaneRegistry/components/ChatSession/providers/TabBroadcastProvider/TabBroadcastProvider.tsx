@@ -59,6 +59,8 @@ interface TabBroadcastState {
 	choose: (tabId: string, on: boolean) => void;
 }
 
+const MAX_CHOSEN = 100;
+
 export const useTabBroadcastStore = create<TabBroadcastState>()(
 	persist(
 		(set) => ({
@@ -78,7 +80,11 @@ export const useTabBroadcastStore = create<TabBroadcastState>()(
 					});
 			},
 			choose: (tabId, on) =>
-				set((s) => ({ chosen: { ...s.chosen, [tabId]: on } })),
+				set((s) => ({
+					chosen: Object.fromEntries(
+						Object.entries({ ...s.chosen, [tabId]: on }).slice(-MAX_CHOSEN),
+					),
+				})),
 		}),
 		{
 			name: "chat-tab-broadcast",

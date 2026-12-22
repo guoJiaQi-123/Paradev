@@ -265,4 +265,36 @@ export const PERSISTED_KEY_REGISTRY: ReadonlyArray<
 		["superset:dev:v2-sidebar-seeded"],
 	],
 	["src/renderer/routes/sign-in/page.tsx", ["superset-last-auth-method"]],
+	[
+		"src/renderer/components/DiscussionRoom/DiscussionRoomPage.tsx",
+		["paradev.discussionRoom.workspace", "paradev.discussionRoom.draft"],
+	],
+	[
+		"src/renderer/components/DiscussionRoom/roomEngine.ts",
+		["paradev.discussionRoom.selected"],
+	],
+	[
+		"src/renderer/components/ProjectDocs/ProjectDocsPage.tsx",
+		["paradev.projectDocs.selectedSpace", "paradev.projectDocs.selectedDoc"],
+	],
+	[
+		"src/renderer/components/WorkspaceArchiveSync/WorkspaceArchiveSync.tsx",
+		["paradev.workspaceArchiveSync.v1"],
+	],
+	[
+		"src/renderer/routes/_authenticated/_dashboard/magpie/page.tsx",
+		["superset-magpie-target"],
+	],
+	[
+		"src/renderer/routes/_authenticated/_dashboard/stores/sessionTabsStore.ts",
+		["paradev-session-tabs"],
+	],
+	[
+		"src/renderer/routes/_authenticated/_dashboard/workspace/$workspaceId/components/WorkspaceActivityMenu/components/SessionModelUsageSection/SessionModelUsageSection.tsx",
+		["superset-magpie-target"],
+	],
+	[
+		"src/renderer/routes/_authenticated/_dashboard/workspace/$workspaceId/hooks/usePaneRegistry/components/ChatSession/providers/TabBroadcastProvider/TabBroadcastProvider.tsx",
+		["chat-tab-broadcast"],
+	],
 ];

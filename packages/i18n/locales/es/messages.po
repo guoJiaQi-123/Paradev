@@ -4669,6 +4669,10 @@ msgctxt "Paradev tool"
 msgid "Checked plugin"
 msgstr "Plugin comprobado"
 
+msgctxt "Paradev tool"
+msgid "Checked worker reports"
+msgstr "Informes de los agentes consultados"
+
 msgctxt "pull request status"
 msgid "Checking"
 msgstr "Comprobando"
@@ -4706,6 +4710,10 @@ msgstr "Comprobando la descarga…"
 
 msgid "Checking with the provider."
 msgstr "Comprobando con el proveedor."
+
+msgctxt "Paradev tool"
+msgid "Checking worker reports"
+msgstr "Consultando informes de los agentes"
 
 msgid "Checking workspaces"
 msgstr "Comprobando espacios de trabajo"

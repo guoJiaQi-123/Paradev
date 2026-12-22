@@ -4663,6 +4663,10 @@ msgctxt "Paradev tool"
 msgid "Checked plugin"
 msgstr "Плагін перевірено"
 
+msgctxt "Paradev tool"
+msgid "Checked worker reports"
+msgstr "Звіти виконавців перевірено"
+
 msgctxt "pull request status"
 msgid "Checking"
 msgstr "Перевіряється"
@@ -4700,6 +4704,10 @@ msgstr "Перевірка завантаження…"
 
 msgid "Checking with the provider."
 msgstr "Перевірка в постачальника."
+
+msgctxt "Paradev tool"
+msgid "Checking worker reports"
+msgstr "Перевірка звітів виконавців"
 
 msgid "Checking workspaces"
 msgstr "Перевірка робочих просторів"
