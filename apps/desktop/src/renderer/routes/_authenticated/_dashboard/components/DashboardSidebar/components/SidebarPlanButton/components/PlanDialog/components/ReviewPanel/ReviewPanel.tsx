@@ -42,7 +42,7 @@ export function ReviewPanel({
 				<div className={SECTION_LABEL_CLASS}>今日复盘</div>
 				{review ? (
 					<div className="space-y-3">
-						<div className="whitespace-pre-line text-xs leading-relaxed text-foreground/90">
+						<div className="whitespace-pre-line wrap-anywhere text-xs leading-relaxed text-foreground/90">
 							{review}
 						</div>
 						<div className="text-[11px] text-emerald-700 dark:text-emerald-400">
@@ -68,7 +68,9 @@ export function ReviewPanel({
 											className="flex gap-2 text-xs leading-relaxed text-muted-foreground"
 										>
 											<span className="mt-[7px] size-1 shrink-0 rounded-full bg-emerald-400/70" />
-											<span className="min-w-0">{line.replace(/^- /, "")}</span>
+											<span className="min-w-0 wrap-anywhere">
+												{line.replace(/^- /, "")}
+											</span>
 										</li>
 									))}
 								</ul>

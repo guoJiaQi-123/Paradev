@@ -1,3 +1,4 @@
+import { Button } from "@superset/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
@@ -6,7 +7,8 @@ import {
 	DropdownMenuTrigger,
 } from "@superset/ui/dropdown-menu";
 import { cn } from "@superset/ui/utils";
-import { LuCheck, LuRepeat } from "react-icons/lu";
+import { type ComponentProps, useState } from "react";
+import { LuCheck, LuLink, LuRepeat } from "react-icons/lu";
 import {
 	type PlanItem,
 	type PlanSessionLine,
@@ -16,34 +18,36 @@ import {
 	type RecurringFrequency,
 	subtaskProgress,
 } from "renderer/components/DailyPlan/types";
+import type { GoalWorkspace } from "renderer/components/DailyPlan/utils/goalWorkspaces";
+import { GoalWorkspaceRow } from "./components/GoalWorkspaceRow";
+import { LinkWorkspaceMenu } from "./components/LinkWorkspaceMenu";
 
-const SHOWN = 3;
+const SHOWN = 4;
 
-/** A goal of today: a done box, its priority, the sessions its workspaces ran today, and a way to make it repeat. */
+/** A goal of today: a done box, its priority, the workspaces that work on it, and ways to link one or make it repeat. */
 export function FocusGoalCard({
 	item,
-	sessions = [],
+	workspaces,
+	linking,
 	disabled,
+	onOpenWorkspace,
+	onUnlink,
 	onToggleDone,
 	onMakeRecurring,
 }: {
 	item: PlanItem;
-	sessions?: PlanSessionLine[];
+	workspaces: GoalWorkspace[];
+	linking: Omit<ComponentProps<typeof LinkWorkspaceMenu>, "children">;
 	disabled: boolean;
+	onOpenWorkspace: (workspaceId: string, session?: PlanSessionLine) => void;
+	onUnlink: (workspace: GoalWorkspace) => void;
 	onToggleDone: () => void;
 	onMakeRecurring: (frequency: RecurringFrequency) => void;
 }) {
 	const done = item.status === "done";
 	const priority = PRIORITY_META[item.priority];
 	const subtasks = subtaskProgress(item);
-	const lines = [
-		...new Map(
-			sessions.map((session) => [
-				`${session.workspace}\n${session.title}`,
-				session,
-			]),
-		),
-	];
+	const [showAll, setShowAll] = useState(false);
 	return (
 		<div
 			className={cn(
@@ -95,6 +99,21 @@ export function FocusGoalCard({
 					>
 						{item.priority}
 					</span>
+					{workspaces.length > 0 ? (
+						<LinkWorkspaceMenu {...linking}>
+							<button
+								type="button"
+								disabled={disabled}
+								aria-label="再关联一个工作区"
+								title="再关联一个工作区"
+								className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 data-[state=open]:opacity-100 disabled:opacity-0"
+							>
+								<LuLink className="size-3" />
+							</button>
+						</LinkWorkspaceMenu>
+					) : (
+						<span className="size-5 shrink-0" />
+					)}
 					{item.recurringId ? (
 						<span
 							title={item.source || "周期任务"}
@@ -128,44 +147,48 @@ export function FocusGoalCard({
 						</DropdownMenu>
 					)}
 				</div>
-				{lines.length > 0 ? (
+				{workspaces.length > 0 ? (
 					<ul className="mt-1.5 space-y-0.5">
-						{lines.slice(0, SHOWN).map(([key, session]) => (
-							<li
-								key={key}
-								className="flex items-center gap-2 text-xs text-muted-foreground"
-								title={`${session.workspace} · ${session.title}`}
-							>
-								<span
-									className={cn(
-										"size-1.5 shrink-0 rounded-full",
-										session.running
-											? "bg-emerald-400 motion-safe:animate-pulse"
-											: "bg-emerald-500/40",
-									)}
+						{(showAll ? workspaces : workspaces.slice(0, SHOWN)).map(
+							(workspace) => (
+								<GoalWorkspaceRow
+									key={workspace.id}
+									workspace={workspace}
+									disabled={disabled}
+									onOpen={(session) => onOpenWorkspace(workspace.id, session)}
+									onUnlink={() => onUnlink(workspace)}
 								/>
-								<span
-									className={cn(
-										"min-w-0 truncate",
-										session.running && "text-foreground/90",
-									)}
+							),
+						)}
+						{workspaces.length > SHOWN && !showAll ? (
+							<li>
+								<button
+									type="button"
+									onClick={() => setShowAll(true)}
+									className="rounded px-2 text-[11px] text-muted-foreground hover:text-foreground"
 								>
-									{session.title}
-								</span>
-								<span className="shrink-0 tabular-nums text-muted-foreground/60">
-									{session.running ? "进行中" : `${session.turns} 轮`}
-								</span>
-							</li>
-						))}
-						{lines.length > SHOWN ? (
-							<li className="pl-3.5 text-[11px] text-muted-foreground/60">
-								还有 {lines.length - SHOWN} 个会话
+									还有 {workspaces.length - SHOWN} 个工作区
+								</button>
 							</li>
 						) : null}
 					</ul>
 				) : done ? null : (
-					<div className="mt-1 text-xs text-muted-foreground/60">
-						今天还没有会话
+					<div className="mt-1.5 flex items-center gap-1.5 text-xs">
+						<span className="text-muted-foreground/70">还没关联工作区</span>
+						<LinkWorkspaceMenu {...linking}>
+							<Button size="xs" variant="outline" disabled={disabled}>
+								关联
+							</Button>
+						</LinkWorkspaceMenu>
+						<Button
+							size="xs"
+							variant="ghost"
+							disabled={disabled}
+							onClick={linking.onCreate}
+							className="text-muted-foreground"
+						>
+							新建
+						</Button>
 					</div>
 				)}
 			</div>

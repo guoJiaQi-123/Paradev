@@ -17,8 +17,17 @@ const TODAY_PLAN_KEY = ["daily-plan", "today"] as const;
 
 const PATH = "/api/daily-plan";
 
+const REFRESH_MS = 5 * 60_000;
+const LIVE_REFRESH_MS = 15_000;
+
 /** Today's plan with what ran on it; `act` posts a plan action for today and reloads it. */
-export function useTodayPlan({ enabled = true }: { enabled?: boolean } = {}) {
+export function useTodayPlan({
+	enabled = true,
+	live = false,
+}: {
+	enabled?: boolean;
+	live?: boolean;
+} = {}) {
 	const queryClient = useQueryClient();
 	const date = todayBeijing();
 	const query = useQuery({
@@ -34,7 +43,7 @@ export function useTodayPlan({ enabled = true }: { enabled?: boolean } = {}) {
 		},
 		enabled,
 		staleTime: 60_000,
-		refetchInterval: 5 * 60_000,
+		refetchInterval: live ? LIVE_REFRESH_MS : REFRESH_MS,
 	});
 	const act = async (body: Record<string, unknown>) => {
 		const res = await apiFetch(PATH, {
@@ -45,5 +54,11 @@ export function useTodayPlan({ enabled = true }: { enabled?: boolean } = {}) {
 		if (!res.ok) throw new Error(`HTTP ${res.status}`);
 		await queryClient.invalidateQueries({ queryKey: TODAY_PLAN_KEY });
 	};
-	return { date, plan: query.data, isError: query.isError, act };
+	return {
+		date,
+		plan: query.data,
+		isError: query.isError,
+		refetch: query.refetch,
+		act,
+	};
 }

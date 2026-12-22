@@ -29,7 +29,6 @@ import {
 	X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { env } from "renderer/env.renderer";
 import { useHostProjects } from "renderer/hooks/host-projects/useHostProjects";
 import {
 	getTerminalAgentBindingsQueryKey,
@@ -46,10 +45,10 @@ import {
 	deriveTagFolders,
 	useTagFolderContext,
 } from "renderer/routes/_authenticated/utils/workspaceTagFolders";
-import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
 import { useNotificationStore } from "renderer/stores/notifications";
 import { EditableSubtaskTitle } from "./EditableSubtaskTitle";
 import { GoalActivity } from "./GoalActivity";
+import { useLaunchGoalWorkspace } from "./hooks/useLaunchGoalWorkspace";
 import { MonthCalendarView } from "./MonthCalendarView";
 import {
 	type DailySummary,
@@ -69,6 +68,7 @@ import {
 	type PlanItemStatus,
 	type PlanPriority,
 	type PlanViewMode,
+	type PlanWorkspaceLink,
 	PRIORITY_META,
 	RECURRING_DAYS,
 	RECURRING_OPTIONS,
@@ -361,35 +361,22 @@ export function DailyPlanPage() {
 		[navigate],
 	);
 
-	const handleLaunchWorkspaceForItem = useCallback(
+	const handleLaunchWorkspaceForItem = useLaunchGoalWorkspace();
+
+	const postLink = useCallback(
 		(
-			item: PlanItem,
-			target: { view: "day" | "week" | "month"; key: string },
+			action: "link-workspace" | "unlink-workspace",
+			target: { view: PlanViewMode; key: string },
+			itemId: string,
+			workspace: PlanWorkspaceLink,
 		) => {
-			const pendingSubs = (item.subtasks ?? []).filter((s) => !s.done);
-			const prompt = [
-				`[${item.priority}] ${item.title}`,
-				item.notes?.trim() ? `背景与要求：${item.notes.trim()}` : "",
-				pendingSubs.length > 0
-					? `子目标清单：\n${pendingSubs.map((s) => `- ${s.title}`).join("\n")}`
-					: "",
-			]
-				.filter(Boolean)
-				.join("\n\n");
-			const draftStore = useNewWorkspaceDraftStore.getState();
-			draftStore.updateDraft({
-				promptDraft: [{ type: "text", text: prompt }],
-				workspaceName: item.title.slice(0, 40),
-				planLinkTarget: {
-					view: target.view,
-					key: target.key,
-					itemId: item.id,
-					itemTitle: item.title,
-				},
-			});
-			void navigate({ to: "/new-workspace" });
+			void apiFetch("/api/daily-plan", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ action, ...target, itemId, workspace }),
+			}).catch(() => {});
 		},
-		[navigate],
+		[],
 	);
 
 	const handleCreateRecurring = useCallback(
@@ -1833,7 +1820,7 @@ export function DailyPlanPage() {
 																		<button
 																			type="button"
 																			title="解除此工作区关联"
-																			onClick={() =>
+																			onClick={() => {
 																				onUpdateItems((prev) =>
 																					prev.map((x) => {
 																						if (x.id !== item.id) return x;
@@ -1845,8 +1832,14 @@ export function DailyPlanPage() {
 																							nextWs,
 																						);
 																					}),
-																				)
-																			}
+																				);
+																				postLink(
+																					"unlink-workspace",
+																					target,
+																					item.id,
+																					ws,
+																				);
+																			}}
 																			className="ml-0.5 opacity-70 hover:opacity-100"
 																		>
 																			<Unlink className="size-2.5" />
@@ -2100,6 +2093,15 @@ export function DailyPlanPage() {
 																									: x.status,
 																						};
 																					}),
+																				);
+																				postLink(
+																					"link-workspace",
+																					target,
+																					item.id,
+																					{
+																						id: ws.id,
+																						name: ws.name || ws.branch,
+																					},
 																				);
 																				setLinkingItemId(null);
 																			}}

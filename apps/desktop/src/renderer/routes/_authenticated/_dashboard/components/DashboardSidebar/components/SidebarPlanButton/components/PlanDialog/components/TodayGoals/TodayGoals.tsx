@@ -1,15 +1,21 @@
 import { Button } from "@superset/ui/button";
+import { useMemo } from "react";
 import type { TodayPlan } from "renderer/components/DailyPlan/hooks/useTodayPlan";
 import {
 	type PlanItem,
+	type PlanSessionLine,
+	type PlanWorkspaceLink,
 	RECURRING_DAYS,
 	RECURRING_OPTIONS,
 } from "renderer/components/DailyPlan/types";
+import { goalWorkspaces } from "renderer/components/DailyPlan/utils/goalWorkspaces";
 import { SECTION_LABEL_CLASS } from "../../constants";
 import { FocusGoalCard } from "./components/FocusGoalCard";
 import { PlanNotice } from "./components/PlanNotice";
 import { UnplannedWork } from "./components/UnplannedWork";
+import type { GoalScope } from "./components/UnplannedWork/components/AssignGoalMenu";
 import { WeekGoalChips } from "./components/WeekGoalChips";
+import { useWorkspaceDirectory } from "./hooks/useWorkspaceDirectory";
 
 const isOpenGoal = (item: PlanItem) =>
 	item.status === "todo" || item.status === "in_progress";
@@ -22,13 +28,32 @@ export function TodayGoals({
 	run,
 	onOpenPlan,
 	onOpenWorkspace,
+	onLink,
+	onUnlink,
+	onCreateWorkspace,
 }: {
 	plan: TodayPlan;
 	busy: boolean;
 	run: (body: Record<string, unknown>, success?: string) => Promise<boolean>;
 	onOpenPlan: () => void;
-	onOpenWorkspace: (workspaceId: string) => void;
+	onOpenWorkspace: (workspaceId: string, session?: PlanSessionLine) => void;
+	onLink: (
+		scope: GoalScope,
+		item: PlanItem,
+		workspace: PlanWorkspaceLink,
+	) => void;
+	onUnlink: (item: PlanItem, workspace: PlanWorkspaceLink) => void;
+	onCreateWorkspace: (item: PlanItem) => void;
 }) {
+	const directory = useWorkspaceDirectory();
+	const linkable = useMemo(
+		() => directory.workspaces.filter((ws) => !ws.archived),
+		[directory],
+	);
+	const unplannedIds = useMemo(
+		() => new Set(plan.activity.unplanned.map((ws) => ws.workspaceId)),
+		[plan.activity.unplanned],
+	);
 	const items = plan.day.items.filter((item) => item.status !== "dropped");
 	const onToday = new Set(plan.day.items.map(titleKey));
 	const uncarried = plan.carryOver.items.filter(
@@ -37,6 +62,15 @@ export function TodayGoals({
 	const candidates = plan.projects.filter(
 		(project) => isOpenGoal(project) && !onToday.has(titleKey(project)),
 	);
+
+	const cards = items.map((item) => ({
+		item,
+		workspaces: goalWorkspaces(
+			item,
+			plan.activity.goals[item.id] ?? [],
+			directory,
+		),
+	}));
 
 	return (
 		<div className="space-y-5 px-6 py-5 md:min-h-0 md:overflow-y-auto">
@@ -73,12 +107,22 @@ export function TodayGoals({
 
 			<section className="space-y-2">
 				<div className={SECTION_LABEL_CLASS}>今天推进</div>
-				{items.map((item) => (
+				{cards.map(({ item, workspaces }) => (
 					<FocusGoalCard
 						key={item.id}
 						item={item}
-						sessions={plan.activity.goals[item.id]}
+						workspaces={workspaces}
+						linking={{
+							workspaces: linkable.filter(
+								(ws) => !workspaces.some(({ id }) => id === ws.id),
+							),
+							unplannedIds,
+							onLink: (workspace) => onLink("day", item, workspace),
+							onCreate: () => onCreateWorkspace(item),
+						}}
 						disabled={busy}
+						onOpenWorkspace={onOpenWorkspace}
+						onUnlink={({ id, name }) => onUnlink(item, { id, name })}
 						onToggleDone={() =>
 							void run({
 								action: "set-status",
@@ -129,7 +173,15 @@ export function TodayGoals({
 			{plan.activity.unplanned.length > 0 ? (
 				<UnplannedWork
 					workspaces={plan.activity.unplanned}
+					goals={[
+						...items.map((item) => ({ item, scope: "day" as const })),
+						...candidates.map((item) => ({ item, scope: "week" as const })),
+					]}
+					disabled={busy}
 					onOpen={onOpenWorkspace}
+					onAssign={({ item, scope }, workspace) =>
+						onLink(scope, item, workspace)
+					}
 				/>
 			) : null}
 		</div>

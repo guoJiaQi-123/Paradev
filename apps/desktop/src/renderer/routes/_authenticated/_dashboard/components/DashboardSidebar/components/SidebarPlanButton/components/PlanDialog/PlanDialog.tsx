@@ -1,11 +1,20 @@
 import { Dialog, DialogContent, DialogDescription } from "@superset/ui/dialog";
 import { toast } from "@superset/ui/sonner";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useLaunchGoalWorkspace } from "renderer/components/DailyPlan/hooks/useLaunchGoalWorkspace";
 import { useTodayPlan } from "renderer/components/DailyPlan/hooks/useTodayPlan";
+import {
+	getIsoWeekKey,
+	type PlanItem,
+	type PlanSessionLine,
+	type PlanWorkspaceLink,
+} from "renderer/components/DailyPlan/types";
+import { navigateToWorkspace } from "renderer/routes/_authenticated/_dashboard/utils/workspace-navigation";
 import { PlanDialogHeader } from "./components/PlanDialogHeader";
 import { ReviewPanel } from "./components/ReviewPanel";
 import { TodayGoals } from "./components/TodayGoals";
+import type { GoalScope } from "./components/TodayGoals/components/UnplannedWork/components/AssignGoalMenu";
 
 /** Today's plan and review in one centered dialog: goals on the left, the review on the right. */
 export function PlanDialog({
@@ -16,10 +25,15 @@ export function PlanDialog({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const navigate = useNavigate();
-	const { date, plan, isError, act } = useTodayPlan();
+	const { date, plan, isError, refetch, act } = useTodayPlan({ live: open });
+	const launchGoalWorkspace = useLaunchGoalWorkspace();
 	const [busy, setBusy] = useState(false);
 	const [learned, setLearned] = useState("");
 	const [next, setNext] = useState("");
+
+	useEffect(() => {
+		if (open) void refetch();
+	}, [open, refetch]);
 
 	const run = async (body: Record<string, unknown>, success?: string) => {
 		setBusy(true);
@@ -54,6 +68,49 @@ export function PlanDialog({
 		}
 	};
 
+	const linkBody = (scope: GoalScope, item: PlanItem) => ({
+		view: scope,
+		key: scope === "week" ? getIsoWeekKey(date) : date,
+		itemId: item.id,
+	});
+
+	const link = (
+		scope: GoalScope,
+		item: PlanItem,
+		workspace: PlanWorkspaceLink,
+	) =>
+		run(
+			{ action: "link-workspace", ...linkBody(scope, item), workspace },
+			`「${workspace.name}」归到了「${item.title}」`,
+		);
+
+	const unlink = async (item: PlanItem, workspace: PlanWorkspaceLink) => {
+		const done = await run({
+			action: "unlink-workspace",
+			...linkBody("day", item),
+			workspace,
+		});
+		if (!done) return;
+		toast.success(`已解除「${workspace.name}」`, {
+			action: {
+				label: "撤销",
+				onClick: () => void link("day", item, workspace),
+			},
+		});
+	};
+
+	const openWorkspace = (workspaceId: string, session?: PlanSessionLine) => {
+		onOpenChange(false);
+		const target = session?.chatSessionId
+			? { sessionId: session.chatSessionId }
+			: { terminalId: session?.terminalId };
+		void navigateToWorkspace(workspaceId, navigate, {
+			search: session
+				? { ...target, focusRequestId: crypto.randomUUID() }
+				: undefined,
+		});
+	};
+
 	const openPlan = () => {
 		onOpenChange(false);
 		void navigate({ to: "/plan" });
@@ -77,12 +134,14 @@ export function PlanDialog({
 							busy={busy}
 							run={run}
 							onOpenPlan={openPlan}
-							onOpenWorkspace={(workspaceId) => {
+							onOpenWorkspace={openWorkspace}
+							onLink={(scope, item, workspace) =>
+								void link(scope, item, workspace)
+							}
+							onUnlink={(item, workspace) => void unlink(item, workspace)}
+							onCreateWorkspace={(item) => {
 								onOpenChange(false);
-								void navigate({
-									to: "/workspace/$workspaceId",
-									params: { workspaceId },
-								});
+								launchGoalWorkspace(item, { view: "day", key: date });
 							}}
 						/>
 						<ReviewPanel

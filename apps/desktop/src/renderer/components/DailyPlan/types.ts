@@ -94,7 +94,11 @@ export interface DayPlanRecord {
 }
 
 export interface PlanSessionLine {
+	workspaceId: string;
 	workspace: string;
+	/** Set for a chat; an agent in a terminal has only `terminalId`. */
+	chatSessionId: string | null;
+	terminalId: string;
 	title: string;
 	turns: number;
 	running: boolean;
