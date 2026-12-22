@@ -108,6 +108,38 @@ describe("ChatJournal", () => {
 		});
 	});
 
+	test("only the newest session event keeps the command list, also after a reopen", () => {
+		const opened = runtime.journal.open(init());
+		const snapshot = (title: string) =>
+			runtime.journal.append(SESSION, {
+				type: "session",
+				session: sessionState({
+					title,
+					availableCommands: [{ name: "review", description: "" }],
+				}),
+			});
+		snapshot("one");
+		snapshot("two");
+		runtime.journal.forget(SESSION);
+		snapshot("three");
+
+		const replay = readSince(runtime.db, SESSION, {
+			epoch: opened.epoch,
+			seq: 0,
+		});
+		if (!replay.ok) throw new Error(replay.reset);
+		const sessions = replay.envelopes.flatMap(({ event }) =>
+			event.type === "session" ? [event.session] : [],
+		);
+		expect(
+			sessions.map((s) => [s.title, s.availableCommands?.length ?? 0]),
+		).toEqual([
+			["one", 0],
+			["two", 0],
+			["three", 1],
+		]);
+	});
+
 	test("reports changes to the session listing, not every append", () => {
 		const changes: ChatSessionChange[] = [];
 		const watched = createTestRuntime({

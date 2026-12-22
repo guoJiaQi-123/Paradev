@@ -6,7 +6,7 @@ import type {
 	TurnError,
 } from "@superset/chat/protocol";
 import { durableEventSchema } from "@superset/chat/protocol";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { ChatDb } from "../../db";
 import { chatJournal, chatSessionsLocal } from "../../db";
 import {
@@ -61,6 +61,8 @@ type SessionCache = {
 	scopeId: string;
 	epoch: string;
 	lastSeq: number;
+	/** Where the newest session snapshot sits. */
+	sessionSeq: number | null;
 	queuedItemIds: Set<string>;
 	status: SessionStatus;
 	title: string | null;
@@ -122,6 +124,9 @@ export class ChatJournal {
 					eventJson: JSON.stringify(parsed),
 				})
 				.run();
+			if (parsed.type === "session" && cache.sessionSeq !== null) {
+				this.slimSnapshot(sessionId, cache.epoch, cache.sessionSeq);
+			}
 			writeSessionProjection(this.db, sessionId, {
 				status: next.status,
 				title: next.title,
@@ -132,6 +137,7 @@ export class ChatJournal {
 		});
 
 		cache.lastSeq = seq;
+		if (parsed.type === "session") cache.sessionSeq = seq;
 		cache.status = next.status;
 		cache.title = next.title;
 		cache.harnessSessionId = next.harnessSessionId;
@@ -307,6 +313,27 @@ export class ChatJournal {
 		return true;
 	}
 
+	/**
+	 * Each session event repeats the whole state, and only the newest one is
+	 * read as state. The command and model lists are most of its size, so an
+	 * older one gives them up.
+	 */
+	private slimSnapshot(sessionId: string, epoch: string, seq: number): void {
+		this.db
+			.update(chatJournal)
+			.set({
+				eventJson: sql`json_remove(${chatJournal.eventJson}, '$.session.availableCommands', '$.session.configOptions')`,
+			})
+			.where(
+				and(
+					eq(chatJournal.sessionId, sessionId),
+					eq(chatJournal.epoch, epoch),
+					eq(chatJournal.seq, seq),
+				),
+			)
+			.run();
+	}
+
 	private hasJournal(sessionId: string, epoch: string): boolean {
 		return (
 			this.db
@@ -414,6 +441,7 @@ export class ChatJournal {
 
 		const queuedItemIds = new Set<string>();
 		let lastSeq = 0;
+		let sessionSeq: number | null = null;
 		let status = row.status;
 		let title = row.title;
 		let harnessSessionId = row.harnessSessionId;
@@ -421,6 +449,7 @@ export class ChatJournal {
 			lastSeq = envelope.cursor.seq;
 			const event = envelope.event;
 			if (event.type === "session") {
+				sessionSeq = lastSeq;
 				status = event.session.status;
 				title = event.session.title ?? title;
 				harnessSessionId = event.session.harnessSessionId ?? harnessSessionId;
@@ -443,6 +472,7 @@ export class ChatJournal {
 			scopeId: row.scopeId,
 			epoch,
 			lastSeq,
+			sessionSeq,
 			queuedItemIds,
 			status,
 			title,
