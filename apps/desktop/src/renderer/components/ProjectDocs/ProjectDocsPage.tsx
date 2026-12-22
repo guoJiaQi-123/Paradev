@@ -50,6 +50,10 @@ import {
 } from "react-icons/lu";
 import { useOpenNewWorkspace } from "renderer/hooks/useOpenNewWorkspace";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import {
+	PROJECT_DOCS_URL,
+	type ProjectDocsLink,
+} from "renderer/lib/projectDocsLink";
 import { useNewWorkspaceDraftStore } from "renderer/stores/new-workspace-draft";
 import {
 	allBranchKeys,
@@ -57,8 +61,8 @@ import {
 	buildDocTree,
 	type DocTreeNode,
 } from "./buildDocTree";
+import { LinkedDocStatus } from "./components/LinkedDocStatus";
 
-const APP_BASE_URL = "https://bytedance.feishuapp.com/app/app_17ht39p2fw7";
 // Spaces | report tree | preview, in percent; double-clicking a divider restores this.
 const DEFAULT_LAYOUT = [18, 24, 58];
 const SPACE_STORAGE_KEY = "paradev.projectDocs.selectedSpace";
@@ -142,15 +146,19 @@ function ColumnDivider({
 	);
 }
 
-export function ProjectDocsPage() {
+export function ProjectDocsPage({ link }: { link: ProjectDocsLink }) {
 	const openNewWorkspace = useOpenNewWorkspace();
 	// Remember where the reader was, so leaving the page and coming back keeps the same report open.
 	const [selectedSpace, setSelectedSpace] = useState<string>(
-		() => localStorage.getItem(SPACE_STORAGE_KEY) ?? "__all__",
+		() =>
+			link.space ??
+			(link.doc ? null : localStorage.getItem(SPACE_STORAGE_KEY)) ??
+			"__all__",
 	);
 	const [searchInput, setSearchInput] = useState("");
-	const [selectedDocId, setSelectedDocId] = useState<string | null>(() =>
-		localStorage.getItem(DOC_STORAGE_KEY),
+	const [selectedDocId, setSelectedDocId] = useState<string | null>(
+		() =>
+			link.doc ?? (link.space ? null : localStorage.getItem(DOC_STORAGE_KEY)),
 	);
 	const [fullscreenPreview, setFullscreenPreview] = useState(false);
 	const [spaceFilter, setSpaceFilter] = useState("");
@@ -214,6 +222,28 @@ export function ProjectDocsPage() {
 			: undefined,
 	});
 
+	const refetchLists = async () => {
+		await Promise.all([
+			utils.projectDocs.listSpaces.fetch({ forceRefresh: true }),
+			utils.projectDocs.listDocs.fetch({ forceRefresh: true }),
+		]);
+		await Promise.all([
+			utils.projectDocs.listSpaces.invalidate(),
+			utils.projectDocs.listDocs.invalidate(),
+		]);
+	};
+
+	// An agent links a report right after it uploads it, so the known lists may not have it yet.
+	const [linkChecked, setLinkChecked] = useState(!link.doc && !link.space);
+	const refetchListsRef = useRef(refetchLists);
+	useEffect(() => {
+		if (!link.doc && !link.space) return;
+		void refetchListsRef
+			.current()
+			.catch(() => undefined)
+			.finally(() => setLinkChecked(true));
+	}, [link.doc, link.space]);
+
 	const spaces = spacesQuery.data?.spaces ?? [];
 	const allDocs = docsQuery.data?.documents ?? [];
 
@@ -224,7 +254,9 @@ export function ProjectDocsPage() {
 	// A remembered space may have been deleted or renamed since; fall back to all docs.
 	const spacesLoaded = Boolean(spacesQuery.data && !spacesQuery.data.error);
 	const selectedSpaceExists =
-		selectedSpace === "__all__" || spaces.some(isActiveSpace);
+		selectedSpace === "__all__" ||
+		(selectedSpace === link.space && !linkChecked) ||
+		spaces.some(isActiveSpace);
 	useEffect(() => {
 		if (spacesLoaded && !selectedSpaceExists) setSelectedSpace("__all__");
 	}, [spacesLoaded, selectedSpaceExists]);
@@ -290,13 +322,28 @@ export function ProjectDocsPage() {
 		[allDocs, selectedDocId],
 	);
 
+	const linkedDocMissing =
+		!selectedDoc && link.doc !== undefined && selectedDocId === link.doc;
+	const linkedDocPlaced = useRef(false);
+	useEffect(() => {
+		if (linkedDocPlaced.current || !link.doc || selectedDoc?.id !== link.doc)
+			return;
+		linkedDocPlaced.current = true;
+		setSelectedSpace(selectedDoc.projectId);
+	}, [link.doc, selectedDoc]);
+
 	// Once the list is in, select the newest report when nothing (or a since-deleted report) is selected.
 	const docsLoaded = Boolean(docsQuery.data);
 	useEffect(() => {
-		if (docsLoaded && !selectedDoc && filteredDocs.length > 0) {
+		if (
+			docsLoaded &&
+			!selectedDoc &&
+			!linkedDocMissing &&
+			filteredDocs.length > 0
+		) {
 			setSelectedDocId(filteredDocs[0]?.id ?? null);
 		}
-	}, [docsLoaded, selectedDoc, filteredDocs]);
+	}, [docsLoaded, selectedDoc, linkedDocMissing, filteredDocs]);
 
 	const readDocQuery = electronTrpc.projectDocs.readDoc.useQuery(
 		{
@@ -343,14 +390,7 @@ export function ProjectDocsPage() {
 
 	const handleRefreshAll = async () => {
 		try {
-			await Promise.all([
-				utils.projectDocs.listSpaces.fetch({ forceRefresh: true }),
-				utils.projectDocs.listDocs.fetch({ forceRefresh: true }),
-			]);
-			await Promise.all([
-				utils.projectDocs.listSpaces.invalidate(),
-				utils.projectDocs.listDocs.invalidate(),
-			]);
+			await refetchLists();
 			if (selectedDocId) {
 				await utils.projectDocs.readDoc.fetch({
 					documentId: selectedDocId,
@@ -382,7 +422,7 @@ export function ProjectDocsPage() {
 	const handleCopyPreviewUrl = async () => {
 		const url =
 			selectedDoc?.previewUrl ??
-			(selectedDoc ? `${APP_BASE_URL}/view/${selectedDoc.id}` : "");
+			(selectedDoc ? `${PROJECT_DOCS_URL}/view/${selectedDoc.id}` : "");
 		if (!url) return;
 		await navigator.clipboard.writeText(url);
 		toast.success("已复制预览链接", { description: url });
@@ -391,7 +431,7 @@ export function ProjectDocsPage() {
 	const handleSendToAgent = () => {
 		if (!selectedDoc) return;
 		const previewUrl =
-			selectedDoc.previewUrl ?? `${APP_BASE_URL}/view/${selectedDoc.id}`;
+			selectedDoc.previewUrl ?? `${PROJECT_DOCS_URL}/view/${selectedDoc.id}`;
 		const prompt = [
 			`请使用 project-html-docs skill 下载并修改以下项目文档台 HTML 报告：`,
 			`- 所属项目空间：${selectedDoc.projectName}`,
@@ -660,7 +700,7 @@ export function ProjectDocsPage() {
 											className="size-7"
 											title="在浏览器打开妙搭原站"
 											aria-label="在浏览器打开妙搭原站"
-											onClick={() => openUrlMutation.mutate(APP_BASE_URL)}
+											onClick={() => openUrlMutation.mutate(PROJECT_DOCS_URL)}
 										>
 											<LuExternalLink className="size-3.5" />
 										</Button>
@@ -1057,7 +1097,7 @@ export function ProjectDocsPage() {
 												openUrlMutation.mutate(
 													selectedDoc.workspaceUrl ??
 														selectedDoc.previewUrl ??
-														`${APP_BASE_URL}/view/${selectedDoc.id}`,
+														`${PROJECT_DOCS_URL}/view/${selectedDoc.id}`,
 												)
 											}
 										>
@@ -1115,7 +1155,22 @@ export function ProjectDocsPage() {
 							</>
 						) : (
 							<div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-								{isLoadingLists ? (
+								{linkedDocMissing ? (
+									<LinkedDocStatus
+										status={
+											!linkChecked
+												? "searching"
+												: topError
+													? "offline"
+													: "missing"
+										}
+										onOpenInBrowser={() =>
+											openUrlMutation.mutate(
+												`${PROJECT_DOCS_URL}/view/${link.doc}`,
+											)
+										}
+									/>
+								) : isLoadingLists ? (
 									<>
 										<SpinningIcon
 											icon={LuLoaderCircle}

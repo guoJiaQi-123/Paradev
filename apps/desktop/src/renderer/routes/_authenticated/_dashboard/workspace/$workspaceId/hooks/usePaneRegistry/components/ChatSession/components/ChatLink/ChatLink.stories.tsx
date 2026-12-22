@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
+import { useLocation } from "@tanstack/react-router";
 import type { ContextType } from "react";
 import { env } from "renderer/env.renderer";
+import { PROJECT_DOCS_URL } from "renderer/lib/projectDocsLink";
 import { HostWorkspacesContext } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import {
@@ -32,6 +34,10 @@ const hostWorkspaces = {
 	workspaces: [{ id: "ws-relay", name: "fix-relay-reconnect-loop" }],
 	isReady: true,
 } as unknown as NonNullable<ContextType<typeof HostWorkspacesContext>>;
+
+function AppLocation() {
+	return <output>{useLocation().href}</output>;
+}
 
 const openLink = fn<OpenLink>(() => true);
 const openPage = fn<OpenPage>();
@@ -166,6 +172,35 @@ export const PageLink: Story = {
 			`${WEB}/page/relay-backoff-plan`,
 			expect.anything(),
 		);
+	},
+};
+
+export const ProjectDocsLink: Story = {
+	decorators: [
+		withActions(),
+		(Story) => (
+			<>
+				<Story /> <AppLocation />
+			</>
+		),
+	],
+	args: {
+		href: `${PROJECT_DOCS_URL}/view/doc-1`,
+		children: "《回流数据质量复盘》",
+	},
+	play: async ({ canvasElement }) => {
+		openLink.mockClear();
+		const link = within(canvasElement).getByRole("link");
+		const user = userEvent.setup();
+		await user.keyboard("{Meta>}");
+		await user.click(link);
+		await user.keyboard("{/Meta}");
+		await expect(openLink).toHaveBeenCalledOnce();
+		await user.click(link);
+		await expect(
+			await within(canvasElement).findByText("/project-docs?doc=doc-1"),
+		).toBeVisible();
+		await expect(openLink).toHaveBeenCalledOnce();
 	},
 };
 

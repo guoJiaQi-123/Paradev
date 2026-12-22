@@ -89,7 +89,7 @@ export function ChatLink(props: ComponentProps<typeof MarkdownLink>) {
 					openPage(href, event);
 					return;
 				}
-				if (openAppLink(href)) {
+				if (openAppLink(href, event)) {
 					event.preventDefault();
 					return;
 				}

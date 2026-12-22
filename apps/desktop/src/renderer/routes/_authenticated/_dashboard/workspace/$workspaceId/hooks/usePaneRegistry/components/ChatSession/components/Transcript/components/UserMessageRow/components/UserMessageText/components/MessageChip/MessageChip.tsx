@@ -24,7 +24,7 @@ export function MessageChip({
 					className="no-underline outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
 					href={href}
 					onClick={(event) => {
-						if (openAppLink(href) || openLink?.(href, event)) {
+						if (openAppLink(href, event) || openLink?.(href, event)) {
 							event.preventDefault();
 						}
 					}}
