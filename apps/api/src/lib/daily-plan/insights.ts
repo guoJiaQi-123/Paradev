@@ -6,6 +6,7 @@
 export interface SessionActivity {
 	agent: string | null;
 	title: string | null;
+	chatSessionId?: string;
 	turns: number;
 	lastAt: number;
 	running: boolean;
@@ -13,11 +14,20 @@ export interface SessionActivity {
 
 export type DayActivity = Record<
 	string,
-	{ name: string; sessions: Record<string, SessionActivity> }
+	{
+		name: string;
+		projectId?: string | null;
+		tags?: string[];
+		sessions: Record<string, SessionActivity>;
+	}
 >;
 
 export interface SessionLine {
+	workspaceId: string;
 	workspace: string;
+	/** Set for a chat; an agent in a terminal has only `terminalId`. */
+	chatSessionId: string | null;
+	terminalId: string;
 	title: string;
 	turns: number;
 	running: boolean;
@@ -29,6 +39,7 @@ export interface ActivityGoal {
 	status: string;
 	workspaceId?: string | null;
 	workspaces?: { id: string }[];
+	groups?: { tag?: string | null; projectId?: string | null }[];
 }
 
 export interface PlanDayActivity {
@@ -41,11 +52,13 @@ export interface PlanDayActivity {
 /** A goal that has been on this many daily plans is a project, not a step for today. */
 export const LONG_RUNNING_DAYS = 3;
 const SHOWN_TITLES = 3;
+const TITLE_LENGTH = 40;
 
 const AGENT_NAMES: Record<string, string> = {
 	claude: "Claude",
 	codex: "Codex",
 	pi: "Pi",
+	agy: "Antigravity",
 };
 
 const isOpen = (goal: { status: string }) =>
@@ -53,29 +66,59 @@ const isOpen = (goal: { status: string }) =>
 
 const normalized = (title: string) => title.trim().toLowerCase();
 
-function workspaceIds(goal: ActivityGoal): string[] {
-	const ids = (goal.workspaces ?? []).map((workspace) => workspace.id);
-	if (goal.workspaceId && !ids.includes(goal.workspaceId))
-		ids.push(goal.workspaceId);
-	return ids;
+/** The goal's workspaces, and those in its sidebar groups that ran on the day. */
+function workspaceIds(goal: ActivityGoal, day: DayActivity): string[] {
+	const ids = new Set((goal.workspaces ?? []).map((workspace) => workspace.id));
+	if (goal.workspaceId) ids.add(goal.workspaceId);
+	for (const { tag, projectId } of goal.groups ?? []) {
+		if (!tag) continue;
+		for (const [id, workspace] of Object.entries(day)) {
+			if (projectId && workspace.projectId !== projectId) continue;
+			if (workspace.tags?.includes(tag)) ids.add(id);
+		}
+	}
+	return [...ids];
 }
 
-function sessionLines(day: DayActivity, ids: string[]): SessionLine[] {
+/** A chat launched from a goal opens with the goal's text, so that title says nothing new. */
+function sessionTitle(session: SessionActivity, goalTitle?: string): string {
+	const title = (session.title ?? "")
+		.replace(/\s+/g, " ")
+		.replace(/^\[P\d\] /, "")
+		.trim();
+	const repeatsGoal =
+		goalTitle && normalized(title).startsWith(normalized(goalTitle));
+	if (!title || repeatsGoal)
+		return `${AGENT_NAMES[session.agent ?? ""] ?? session.agent ?? "Agent"} 会话`;
+	const characters = [...title];
+	return characters.length > TITLE_LENGTH
+		? `${characters.slice(0, TITLE_LENGTH).join("")}…`
+		: title;
+}
+
+function sessionLines(
+	day: DayActivity,
+	ids: string[],
+	goalTitle?: string,
+): SessionLine[] {
 	return ids
 		.flatMap((id) => {
 			const workspace = day[id];
 			if (!workspace) return [];
-			return Object.values(workspace.sessions).map((session) => ({
-				session,
-				line: {
-					workspace: workspace.name,
-					title:
-						session.title ??
-						`${AGENT_NAMES[session.agent ?? ""] ?? session.agent ?? "Agent"} 会话`,
-					turns: session.turns,
-					running: session.running,
-				},
-			}));
+			return Object.entries(workspace.sessions).map(
+				([terminalId, session]) => ({
+					session,
+					line: {
+						workspaceId: id,
+						workspace: workspace.name,
+						chatSessionId: session.chatSessionId ?? null,
+						terminalId,
+						title: sessionTitle(session, goalTitle),
+						turns: session.turns,
+						running: session.running,
+					},
+				}),
+			);
 		})
 		.sort((a, b) => b.session.lastAt - a.session.lastAt)
 		.map(({ line }) => line);
@@ -85,10 +128,10 @@ export function planDayActivity(
 	goals: ActivityGoal[],
 	day: DayActivity,
 ): PlanDayActivity {
-	const linked = new Set(goals.flatMap(workspaceIds));
+	const linked = new Set(goals.flatMap((goal) => workspaceIds(goal, day)));
 	const byGoal: Record<string, SessionLine[]> = {};
 	for (const goal of goals) {
-		const lines = sessionLines(day, workspaceIds(goal));
+		const lines = sessionLines(day, workspaceIds(goal, day), goal.title);
 		if (lines.length > 0) byGoal[goal.id] = lines;
 	}
 	return {

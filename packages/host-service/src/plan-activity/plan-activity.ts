@@ -1,7 +1,9 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { eq } from "drizzle-orm";
 import { workspaceName } from "../agent-status/agent-status";
+import { workspaces, workspaceTags } from "../db/schema";
 import type { AgentLifecycleEventType } from "../events";
 import type { HostServiceContext } from "../types";
 
@@ -13,6 +15,8 @@ import type { HostServiceContext } from "../types";
 export interface SessionActivity {
 	agent: string | null;
 	title: string | null;
+	/** The chat to open; absent for an agent in a terminal. */
+	chatSessionId?: string;
 	turns: number;
 	lastAt: number;
 	running: boolean;
@@ -20,7 +24,12 @@ export interface SessionActivity {
 
 export type DayActivity = Record<
 	string,
-	{ name: string; sessions: Record<string, SessionActivity> }
+	{
+		name: string;
+		projectId?: string | null;
+		tags?: string[];
+		sessions: Record<string, SessionActivity>;
+	}
 >;
 
 export interface PlanActivity {
@@ -42,7 +51,10 @@ export function recordActivity(
 	event: {
 		workspaceId: string;
 		workspace: string;
+		projectId?: string | null;
+		tags?: string[];
 		terminalId: string;
+		chatSessionId?: string;
 		eventType: AgentLifecycleEventType;
 		occurredAt: number;
 		agent: string | null;
@@ -57,10 +69,18 @@ export function recordActivity(
 	const workspace = day[event.workspaceId] ?? { name: "", sessions: {} };
 	day[event.workspaceId] = workspace;
 	workspace.name = event.workspace;
+	workspace.projectId = event.projectId ?? null;
+	workspace.tags = event.tags ?? [];
 	const before = workspace.sessions[event.terminalId];
+	const chatSessionId = event.chatSessionId ?? before?.chatSessionId;
+	for (const [other, ran] of Object.entries(activity.days)) {
+		const session = ran[event.workspaceId]?.sessions[event.terminalId];
+		if (other !== date && session) session.running = false;
+	}
 	workspace.sessions[event.terminalId] = {
 		agent: event.agent ?? before?.agent ?? null,
 		title: event.title ?? before?.title ?? null,
+		...(chatSessionId ? { chatSessionId } : {}),
 		turns: (before?.turns ?? 0) + (before?.running && !running ? 1 : 0),
 		lastAt: event.occurredAt,
 		running,
@@ -92,10 +112,20 @@ function write() {
 	}
 }
 
-function chatTitle(ctx: HostServiceContext, terminalId: string): string | null {
-	const sessionId = ctx.terminalAgentStore.getChat(terminalId)?.chatSessionId;
-	if (!sessionId) return null;
-	return ctx.runtime.chat?.()?.sessions.get(sessionId)?.title ?? null;
+function workspaceGroup(ctx: HostServiceContext, workspaceId: string) {
+	const row = ctx.db.query.workspaces
+		.findFirst({
+			where: eq(workspaces.id, workspaceId),
+			columns: { projectId: true },
+		})
+		.sync();
+	const tags = ctx.db
+		.select({ tag: workspaceTags.tag })
+		.from(workspaceTags)
+		.where(eq(workspaceTags.workspaceId, workspaceId))
+		.all()
+		.map(({ tag }) => tag);
+	return { projectId: row?.projectId ?? null, tags: [...new Set(tags)] };
 }
 
 export function trackPlanActivity(
@@ -110,13 +140,20 @@ export function trackPlanActivity(
 ): void {
 	if (!TRACKED.has(event.eventType)) return;
 	activity ??= load();
+	const chatSessionId = ctx.terminalAgentStore.getChat(
+		event.terminalId,
+	)?.chatSessionId;
 	recordActivity(activity, {
 		...event,
+		...workspaceGroup(ctx, event.workspaceId),
+		chatSessionId,
 		workspace: workspaceName(ctx, event.workspaceId),
 		agent: event.agent?.agentId ?? null,
 		// A chat is named a few turns in, so its title is read as each turn ends.
 		title:
-			event.eventType === "Start" ? null : chatTitle(ctx, event.terminalId),
+			event.eventType === "Start" || !chatSessionId
+				? null
+				: (ctx.runtime.chat?.()?.sessions.get(chatSessionId)?.title ?? null),
 	});
 	if (!timer) timer = setTimeout(write, WRITE_DELAY_MS);
 }

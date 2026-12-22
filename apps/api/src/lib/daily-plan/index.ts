@@ -7,4 +7,10 @@ export {
 	planDayActivity,
 	reviewDraft,
 } from "./insights";
+export {
+	isSameGoal,
+	type LinkChange,
+	linkWorkspace,
+	unlinkWorkspace,
+} from "./links";
 export { formatReview, withDayReview } from "./reviewLog";

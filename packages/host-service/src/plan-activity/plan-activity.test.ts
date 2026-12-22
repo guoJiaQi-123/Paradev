@@ -39,6 +39,24 @@ describe("recordActivity", () => {
 		});
 	});
 
+	it("keeps the chat to open and stops a turn that ran past midnight", () => {
+		const activity: PlanActivity = { days: {} };
+		recordActivity(activity, {
+			...event("Start", at("2026-12-11T15:50:00Z")),
+			chatSessionId: "chat-1",
+			tags: ["bad case"],
+		});
+		recordActivity(activity, {
+			...event("Stop", at("2026-12-11T16:10:00Z")),
+			chatSessionId: "chat-1",
+		});
+		expect(activity.days["2026-12-11"]?.ws?.sessions.t1?.running).toBe(false);
+		expect(activity.days["2026-12-11"]?.ws?.tags).toEqual(["bad case"]);
+		expect(activity.days["2026-12-12"]?.ws?.sessions.t1?.chatSessionId).toBe(
+			"chat-1",
+		);
+	});
+
 	it("keeps two weeks", () => {
 		const activity: PlanActivity = { days: {} };
 		for (let day = 1; day <= 16; day += 1)

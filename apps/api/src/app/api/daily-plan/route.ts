@@ -8,9 +8,13 @@ import {
 	type DayActivity,
 	daysOnPlan,
 	formatReview,
+	isSameGoal,
+	type LinkChange,
 	LONG_RUNNING_DAYS,
+	linkWorkspace,
 	planDayActivity,
 	reviewDraft,
+	unlinkWorkspace,
 	withDayReview,
 } from "@/lib/daily-plan";
 import { refuseSignedOut } from "@/lib/refuse-signed-out";
@@ -428,6 +432,14 @@ const dayPathOf = (date: string) =>
 	join(getPlanDataRoot(), "days", `${date}.json`);
 const weekPathOf = (weekKey: string) =>
 	join(getPlanDataRoot(), "weeks", `${weekKey}.json`);
+const PLAN_KEYS = {
+	day: { isValid: isValidDateKey, path: dayPathOf },
+	week: { isValid: isValidWeekKey, path: weekPathOf },
+	month: {
+		isValid: isValidMonthKey,
+		path: (month: string) => join(getPlanDataRoot(), "months", `${month}.json`),
+	},
+};
 const isOpenItem = (item: PlanItem) =>
 	item.status === "todo" || item.status === "in_progress";
 const sameTitle = (a: string, b: string) =>
@@ -482,6 +494,36 @@ async function readWeekWithCarry(weekKey: string): Promise<WeekPlanRecord> {
 		};
 	}
 	return emptyWeekRecord(weekKey);
+}
+
+/** Applies a link change to the goal's copies: that week's, and each day from `from` on. */
+async function changeGoalCopies(
+	goal: PlanItem,
+	from: string,
+	change: LinkChange,
+): Promise<void> {
+	const days = await readdir(join(getPlanDataRoot(), "days")).catch(() => []);
+	const dates = days
+		.map((file) => file.replace(/\.json$/, ""))
+		.filter((date) => isValidDateKey(date) && date >= from);
+	const weekKey = getIsoWeekKey(from);
+	const copies: [string, DayPlanRecord | WeekPlanRecord | null][] = [
+		[weekPathOf(weekKey), await readWeekWithCarry(weekKey)],
+	];
+	for (const date of dates)
+		copies.push([dayPathOf(date), await readJsonFile(dayPathOf(date))]);
+	for (const [path, record] of copies) {
+		if (!record) continue;
+		const items = record.items.map((item) =>
+			isSameGoal(item, goal) ? change(item) : item,
+		);
+		if (items.every((item, index) => item === record.items[index])) continue;
+		await writeJsonAtomic(path, {
+			...record,
+			items,
+			updatedAt: new Date().toISOString(),
+		});
+	}
 }
 
 function withWeekGoals(
@@ -1040,80 +1082,54 @@ export async function POST(req: NextRequest) {
 		});
 	}
 
-	if (body.action === "link-workspace") {
-		const targetView = body.view || "day";
+	if (body.action === "link-workspace" || body.action === "unlink-workspace") {
+		const { itemId, workspace } = body;
+		const view = body.view || "day";
 		const key = body.key || body.date || "";
-		const itemId = body.itemId || "";
-		const ws = body.workspace;
-		if (!key || !itemId || !ws?.id) {
+		if (!key || !itemId || !workspace?.id) {
 			return NextResponse.json(
 				{ error: "Missing key, itemId or workspace" },
 				{ status: 400 },
 			);
 		}
-		const folder =
-			targetView === "week"
-				? "weeks"
-				: targetView === "month"
-					? "months"
-					: "days";
-		const validKey =
-			targetView === "week"
-				? isValidWeekKey(key)
-				: targetView === "month"
-					? isValidMonthKey(key)
-					: isValidDateKey(key);
-		if (!validKey) {
+		if (!PLAN_KEYS[view].isValid(key)) {
 			return NextResponse.json({ error: "Invalid key" }, { status: 400 });
 		}
-		const filePath = join(getPlanDataRoot(), folder, `${key}.json`);
-		const record = await readJsonFile<
-			DayPlanRecord | WeekPlanRecord | MonthPlanRecord
-		>(filePath);
-		if (!record) {
-			return NextResponse.json(
-				{ error: "Plan record not found" },
-				{ status: 404 },
-			);
-		}
-
-		let found = false;
-		const nextItems = record.items.map((it) => {
-			if (it.id !== itemId) return it;
-			found = true;
-			const existing: PlanWorkspaceLink[] = [...(it.workspaces ?? [])];
-			if (
-				it.workspaceId &&
-				!existing.some((entry) => entry.id === it.workspaceId)
-			) {
-				existing.push({
-					id: it.workspaceId,
-					name: it.workspaceName || "已关联工作区",
-				});
-			}
-			if (!existing.some((entry) => entry.id === ws.id)) {
-				existing.push({ id: ws.id, name: ws.name || "新建工作区" });
-			}
-			return {
-				...it,
-				workspaces: existing,
-				workspaceId: existing[0]?.id ?? null,
-				workspaceName: existing[0]?.name ?? null,
-				status: it.status === "todo" ? ("in_progress" as const) : it.status,
-			};
-		});
-		if (!found) {
-			return NextResponse.json(
-				{ error: "Plan item not found" },
-				{ status: 404 },
-			);
+		const linking = body.action === "link-workspace";
+		const change = linking
+			? linkWorkspace({
+					id: workspace.id,
+					name: workspace.name || "新建工作区",
+				})
+			: unlinkWorkspace(workspace.id);
+		const filePath = PLAN_KEYS[view].path(key);
+		const record =
+			view === "week"
+				? await readWeekWithCarry(key)
+				: await readJsonFile<DayPlanRecord | MonthPlanRecord>(filePath);
+		const goal = record?.items.find((item) => item.id === itemId);
+		if (!record || !goal) {
+			return NextResponse.json({ error: "Unknown goal" }, { status: 404 });
 		}
 		const saved = {
 			...record,
-			items: nextItems,
+			items: record.items.map((item) => {
+				if (item.id !== itemId) return item;
+				const next = change(item);
+				return linking && next.status === "todo"
+					? { ...next, status: "in_progress" as const }
+					: next;
+			}),
 			updatedAt: new Date().toISOString(),
 		};
 		await writeJsonAtomic(filePath, saved);
+		if (view !== "month") {
+			const from =
+				view === "week"
+					? [getWeekBounds(key).startDate, todayBeijing()].sort()[1]
+					: key;
+			await changeGoalCopies(goal, from ?? key, change);
+		}
 		return NextResponse.json({ ok: true, record: saved });
 	}
 

@@ -62,6 +62,52 @@ describe("plan insights", () => {
 		]);
 	});
 
+	it("counts a sidebar group's workspaces toward the goal the group is linked to", () => {
+		const goal = {
+			id: "g1",
+			title: "回流数据 bad case",
+			status: "in_progress",
+			groups: [{ tag: "new group-2", projectId: "p1" }],
+		};
+		const session = Object.values(day.ws2?.sessions ?? {})[0];
+		if (!session) throw new Error("fixture");
+		const grouped = (projectId: string): DayActivity => ({
+			ws3: {
+				name: "分类体系调研",
+				projectId,
+				tags: ["new group-2"],
+				sessions: { t9: { ...session, chatSessionId: "chat-9" } },
+			},
+		});
+		expect(planDayActivity([goal], grouped("p1")).goals.g1).toMatchObject([
+			{ workspaceId: "ws3", chatSessionId: "chat-9", terminalId: "t9" },
+		]);
+		expect(planDayActivity([goal], grouped("p2")).goals.g1).toBeUndefined();
+	});
+
+	it("names a chat by its agent when its title only repeats the goal, and cuts a long one", () => {
+		const titled = (title: string): DayActivity => ({
+			ws1: {
+				name: "复盘",
+				sessions: {
+					t: { agent: "codex", title, turns: 1, lastAt: 1, running: false },
+				},
+			},
+		});
+		const goal = {
+			id: "g",
+			title: "整理数据质量问题",
+			status: "todo",
+			workspaceId: "ws1",
+		};
+		const title = (raw: string) =>
+			planDayActivity([goal], titled(raw)).goals.g?.[0]?.title;
+		expect(title("[P0] 整理数据质量问题\n\n请你看下 https://example.com")).toBe(
+			"Codex 会话",
+		);
+		expect(title("看".repeat(60))).toBe(`${"看".repeat(40)}…`);
+	});
+
 	it("counts the plans in a row a goal stayed open on", () => {
 		const plan = (status: string) => ({
 			items: [{ title: " 难度标签", status }],
