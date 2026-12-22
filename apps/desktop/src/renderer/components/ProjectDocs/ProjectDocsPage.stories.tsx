@@ -16,7 +16,13 @@ const LOCAL_HOST = {
 
 const SPACES = [
 	{ id: "space-review", name: "Midtrain 质量问题复盘", documentCount: 1 },
-	{ id: "space-label", name: "回流打标平台", documentCount: 1 },
+	{
+		id: "space-label",
+		name: "回流打标平台",
+		description:
+			"十二月增量 15 个批次的前处理、去重、打标与合版进度，以及每个批次的验收记录",
+		documentCount: 1,
+	},
 ];
 const doc = (id: string, name: string, space: (typeof SPACES)[number]) => ({
 	id,
@@ -27,7 +33,13 @@ const doc = (id: string, name: string, space: (typeof SPACES)[number]) => ({
 	fileSize: 48_213,
 	updatedAt: "2026-12-21T14:46:00.000Z",
 });
-const KNOWN = [doc("doc-old", "打标任务现状梳理", SPACES[1])];
+const KNOWN = [
+	doc(
+		"doc-old",
+		"打标任务现状梳理：标签版本、打标策略、批次进度与遗留问题的完整盘点｜2026-12-20",
+		SPACES[1],
+	),
+];
 const UPLOADED = doc("doc-new", "Midtrain 回流数据质量复盘", SPACES[0]);
 const LOGIN_ERROR = "未登录飞书或登录已过期，请点「飞书 OAuth 登录」";
 
@@ -61,6 +73,11 @@ const meta = {
 	component: ProjectDocsPage,
 	beforeEach: () => localStorage.clear(),
 	args: { link: { doc: UPLOADED.id } },
+	parameters: {
+		layoutChecks: {
+			wide: "Shows the three columns at a desktop window's width",
+		},
+	},
 } satisfies Meta<typeof ProjectDocsPage>;
 
 export default meta;
@@ -79,6 +96,27 @@ export const LinkedReportNewerThanTheList: Story = {
 		await expect(
 			page.getByRole("button", { name: /^Midtrain 质量问题复盘/ }),
 		).toHaveAttribute("aria-current", "true");
+	},
+};
+
+export const LongTextStaysInItsColumn: Story = {
+	args: { link: { doc: "doc-old" } },
+	decorators: [withAnswers(answers(KNOWN, null))],
+	play: async ({ canvasElement }) => {
+		const page = within(canvasElement);
+		const copy = await page.findByRole("button", {
+			name: "复制空间名称「回流打标平台」",
+		});
+		await waitFor(() =>
+			expect(canvasElement.querySelector("[data-doc-id]")).toBeVisible(),
+		);
+		const report = canvasElement.querySelector("[data-doc-id]") as HTMLElement;
+		for (const row of [copy.parentElement as HTMLElement, report]) {
+			const column = row.closest("[data-panel]") as HTMLElement;
+			await expect(row.getBoundingClientRect().right).toBeLessThanOrEqual(
+				column.getBoundingClientRect().right,
+			);
+		}
 	},
 };
 

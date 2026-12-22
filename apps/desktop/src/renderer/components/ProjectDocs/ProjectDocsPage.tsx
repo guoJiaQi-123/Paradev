@@ -788,7 +788,7 @@ export function ProjectDocsPage({ link }: { link: ProjectDocsLink }) {
 									</p>
 								)}
 
-								<ScrollArea className="min-h-0 flex-1">
+								<ScrollArea className="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]>div]:!block">
 									<div className="flex flex-col gap-0.5 px-2 pb-2">
 										{spacesQuery.isLoading && spaces.length === 0 && (
 											<div className="flex items-center justify-center gap-2 py-6 text-[11px] text-muted-foreground">
@@ -880,7 +880,7 @@ export function ProjectDocsPage({ link }: { link: ProjectDocsLink }) {
 									)}
 								</div>
 
-								<ScrollArea className="min-h-0 flex-1">
+								<ScrollArea className="min-h-0 flex-1 [&>[data-slot=scroll-area-viewport]>div]:!block">
 									<div ref={treeRef} className="flex flex-col px-1.5 pb-2">
 										<div
 											className="flex h-7 items-center gap-1.5 px-2 text-muted-foreground text-xs"
