@@ -1,7 +1,7 @@
 import { useLiveQuery } from "@tanstack/react-db";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
-import { env } from "renderer/env.renderer";
+import { apiFetch } from "renderer/lib/apiFetch";
 import { useDashboardSidebarState } from "renderer/routes/_authenticated/hooks/useDashboardSidebarState";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
 import { useHostWorkspaces } from "renderer/routes/_authenticated/providers/HostWorkspacesProvider";
@@ -9,8 +9,7 @@ import { type ArchiveSnapshot, planArchiveSync } from "./planArchiveSync";
 
 const SNAPSHOT_KEY = "paradev.workspaceArchiveSync.v1";
 const QUERY_KEY = ["workspace-archive"];
-const url = () =>
-	`${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/workspace-archive`;
+const PATH = "/api/workspace-archive";
 
 function readSnapshot(): ArchiveSnapshot | null {
 	try {
@@ -23,7 +22,7 @@ function readSnapshot(): ArchiveSnapshot | null {
 
 async function post(ids: string[], archived: boolean) {
 	if (ids.length === 0) return;
-	const res = await fetch(url(), {
+	const res = await apiFetch(PATH, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({ ids, archived }),
@@ -54,7 +53,7 @@ export function WorkspaceArchiveSync() {
 	const server = useQuery({
 		queryKey: QUERY_KEY,
 		queryFn: async (): Promise<{ archivedAt: Record<string, number> }> => {
-			const res = await fetch(url());
+			const res = await apiFetch(PATH);
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			return res.json();
 		},

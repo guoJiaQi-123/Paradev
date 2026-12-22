@@ -5,10 +5,11 @@ import { authClient } from "@superset/auth/client";
 import {
 	DEV_EMAIL,
 	DEV_NAME,
-	DEV_PASSWORD,
+	seededPasswordFor,
 } from "@superset/shared/dev-credentials";
 import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { Button } from "@superset/ui/button";
+import { Input } from "@superset/ui/input";
 import { cn } from "@superset/ui/utils";
 import { Loader2Icon } from "lucide-react";
 import Link from "next/link";
@@ -19,6 +20,7 @@ import { env } from "@/env";
 import { resolveCallbackUrl } from "../../../../utils/resolveCallbackUrl";
 
 const LAST_USED_METHOD_KEY = "superset-last-auth-method";
+const seededPassword = seededPasswordFor(env.NEXT_PUBLIC_API_URL);
 const ERROR_CODE = /^[A-Za-z0-9_-]{1,64}$/;
 
 type AuthMethod = "github" | "google" | "dev";
@@ -132,8 +134,10 @@ export function SignInForm({
 	};
 
 	const [isLoadingDev, setIsLoadingDev] = useState(false);
+	const [devPassword, setDevPassword] = useState("");
 
 	const signInAsDev = async () => {
+		const password = seededPassword ?? devPassword;
 		setIsLoadingDev(true);
 		setError(null);
 		rememberLastUsedMethod("dev");
@@ -141,18 +145,18 @@ export function SignInForm({
 		try {
 			let res = await authClient.signIn.email({
 				email: DEV_EMAIL,
-				password: DEV_PASSWORD,
+				password,
 			});
-			if (res.error) {
+			if (res.error && seededPassword) {
 				const signUpRes = await authClient.signUp.email({
 					email: DEV_EMAIL,
-					password: DEV_PASSWORD,
+					password,
 					name: DEV_NAME,
 				});
 				if (signUpRes.error) throw new Error(signUpRes.error.message);
 				res = await authClient.signIn.email({
 					email: DEV_EMAIL,
-					password: DEV_PASSWORD,
+					password,
 				});
 			}
 			if (res.error) throw new Error(res.error.message);
@@ -219,19 +223,39 @@ export function SignInForm({
 			</div>
 			<div className="grid gap-4">
 				{process.env.NODE_ENV === "development" && (
-					<Button
-						variant="outline"
-						disabled={isLoading}
-						onClick={signInAsDev}
-						className="relative w-full"
+					<form
+						className="grid gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							void signInAsDev();
+						}}
 					>
-						{isLoadingDev ? (
-							<Trans>Signing in...</Trans>
-						) : (
-							<Trans>Sign in as Local Admin (dev)</Trans>
+						{seededPassword === null && (
+							<Input
+								type="password"
+								autoComplete="current-password"
+								aria-label={t({ message: "Password" })}
+								placeholder={t({ message: "Password" })}
+								value={devPassword}
+								onChange={(event) => setDevPassword(event.target.value)}
+							/>
 						)}
-						{lastUsedMethod === "dev" && lastUsedBadge}
-					</Button>
+						<Button
+							type="submit"
+							variant="outline"
+							disabled={
+								isLoading || (seededPassword === null && devPassword === "")
+							}
+							className="relative w-full"
+						>
+							{isLoadingDev ? (
+								<Trans>Signing in...</Trans>
+							) : (
+								<Trans>Sign in as Local Admin (dev)</Trans>
+							)}
+							{lastUsedMethod === "dev" && lastUsedBadge}
+						</Button>
+					</form>
 				)}
 				<Button
 					variant="outline"

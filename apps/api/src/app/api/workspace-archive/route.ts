@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { refuseSignedOut } from "@/lib/refuse-signed-out";
 import { readSynced, updateSynced } from "@/lib/synced-json";
 
 export const dynamic = "force-dynamic";
@@ -9,12 +10,16 @@ type Archive = { archivedAt: Record<string, number> };
 const EMPTY: Archive = { archivedAt: {} };
 
 /** Workspaces archived from desktop's sidebar or the phone's home, by id. */
-export async function GET() {
+export async function GET(req: NextRequest) {
+	const refused = await refuseSignedOut(req);
+	if (refused) return refused;
 	return NextResponse.json(await readSynced<Archive>(NAME, EMPTY));
 }
 
 /** `{ ids, archived }` — a change, not a whole list, so devices never clobber each other. */
 export async function POST(req: NextRequest) {
+	const refused = await refuseSignedOut(req);
+	if (refused) return refused;
 	const body = (await req.json().catch(() => null)) as {
 		ids?: unknown;
 		archived?: unknown;

@@ -10,6 +10,8 @@ export const env = createEnv({
 	},
 	server: {
 		DOMAIN_MOVE_ENABLED: z.string().optional(),
+		PRIVATE_SERVER: z.enum(["0", "1"]).optional(),
+		WIDGET_TOKEN: z.string().min(32).optional(),
 		BROWSER_API_URL: z.string().url().optional(),
 		DATABASE_URL: z.string(),
 		DATABASE_URL_UNPOOLED: z.string(),

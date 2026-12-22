@@ -8,10 +8,10 @@ import { tagFolderScope } from "@superset/shared/workspace-tags";
 import { toast } from "@superset/ui/sonner";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { useCallback, useMemo, useRef, useState } from "react";
-import { env } from "renderer/env.renderer";
 import { useActiveOrganizationId } from "renderer/hooks/useActiveOrganizationId";
 import { useMatchRoute } from "renderer/hooks/useMatchRoute";
 import { useResolveOpenAsChat } from "renderer/hooks/useResolveOpenAsChat";
+import { apiFetch } from "renderer/lib/apiFetch";
 import { cloudTrpcClient } from "renderer/lib/cloud-trpc";
 import { draftLinkedContext } from "renderer/routes/_authenticated/components/AgentComposer/utils/linkedContextChips";
 import { useCreateCloudWorkspace } from "renderer/routes/_authenticated/hooks/useCreateCloudWorkspace";
@@ -40,7 +40,7 @@ function linkPlanWorkspace(
 	target: PlanLinkTarget,
 	workspace: { id: string; name: string },
 ): void {
-	void fetch(`${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/daily-plan`, {
+	void apiFetch("/api/daily-plan", {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify({

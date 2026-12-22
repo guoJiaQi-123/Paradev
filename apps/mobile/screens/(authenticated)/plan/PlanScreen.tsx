@@ -18,13 +18,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { Text } from "@/components/ui/text";
 import { useTheme } from "@/hooks/useTheme";
 import { showActionSheet } from "@/lib/action-sheet";
+import { apiFetch } from "@/lib/apiFetch";
 import {
 	type DayPlan,
 	type DayRecord,
 	fetchDayPlan,
 	isOpenGoal,
 	type PlanItem,
-	planUrl,
+	planPath,
 	postPlan,
 	type PlanStatus as Status,
 } from "@/lib/daily-plan";
@@ -120,7 +121,7 @@ export function PlanScreen() {
 		const before = day;
 		setDay(next);
 		try {
-			const res = await fetch(planUrl("view=day"), {
+			const res = await apiFetch(planPath("view=day"), {
 				method: "PUT",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ view: "day", day: next }),

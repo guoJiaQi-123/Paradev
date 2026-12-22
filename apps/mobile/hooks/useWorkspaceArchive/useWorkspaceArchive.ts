@@ -1,12 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { env } from "@/lib/env";
+import { apiFetch } from "@/lib/apiFetch";
 
 type Archive = { archivedAt: Record<string, number> };
 
 const QUERY_KEY = ["workspace-archive"];
 const EMPTY: Record<string, number> = {};
-const url = () =>
-	`${env.EXPO_PUBLIC_API_URL.replace(/\/$/, "")}/api/workspace-archive`;
+const PATH = "/api/workspace-archive";
 
 /**
  * Archived workspaces by id → when, shared with desktop's sidebar 已归档
@@ -18,7 +17,7 @@ export function useArchivedAt(): Record<string, number> {
 		useQuery({
 			queryKey: QUERY_KEY,
 			queryFn: async (): Promise<Archive> => {
-				const res = await fetch(url());
+				const res = await apiFetch(PATH);
 				if (!res.ok) throw new Error(`HTTP ${res.status}`);
 				return res.json();
 			},
@@ -39,7 +38,7 @@ export function useSetArchived() {
 			ids: string[];
 			archived: boolean;
 		}): Promise<Archive> => {
-			const res = await fetch(url(), {
+			const res = await apiFetch(PATH, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ ids, archived }),

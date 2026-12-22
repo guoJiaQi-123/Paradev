@@ -13,6 +13,7 @@ import {
 	reviewDraft,
 	withDayReview,
 } from "@/lib/daily-plan";
+import { refuseSignedOut } from "@/lib/refuse-signed-out";
 import { readSynced } from "@/lib/synced-json";
 
 export const dynamic = "force-dynamic";
@@ -663,6 +664,8 @@ print(json.dumps(out, ensure_ascii=False))
 }
 
 export async function GET(req: NextRequest) {
+	const refused = await refuseSignedOut(req);
+	if (refused) return refused;
 	const { searchParams } = req.nextUrl;
 	const view = searchParams.get("view") || "day";
 
@@ -792,6 +795,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+	const refused = await refuseSignedOut(req);
+	if (refused) return refused;
 	const body = (await req.json().catch(() => null)) as
 		| { view: "day"; day: DayPlanRecord }
 		| { view: "week"; week: WeekPlanRecord }
@@ -852,6 +857,8 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+	const refused = await refuseSignedOut(req);
+	if (refused) return refused;
 	const body = (await req.json().catch(() => null)) as {
 		action?: string;
 		view?: "day" | "week" | "month";

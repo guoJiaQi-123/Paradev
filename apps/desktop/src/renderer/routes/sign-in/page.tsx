@@ -3,7 +3,7 @@ import { type AuthProvider, COMPANY } from "@superset/shared/constants";
 import {
 	DEV_EMAIL,
 	DEV_NAME,
-	DEV_PASSWORD,
+	seededPasswordFor,
 } from "@superset/shared/dev-credentials";
 import { Badge } from "@superset/ui/badge";
 import { Button } from "@superset/ui/button";
@@ -20,6 +20,7 @@ import { useSessionRecovery } from "renderer/hooks/useSessionRecovery";
 import { track } from "renderer/lib/analytics";
 import { setAuthToken } from "renderer/lib/auth-client";
 import { electronTrpc } from "renderer/lib/electron-trpc";
+import { LocalAdminSignIn } from "./components/LocalAdminSignIn";
 
 export const Route = createFileRoute("/sign-in/")({
 	component: SignInPage,
@@ -91,7 +92,7 @@ function SignInPage() {
 		signInMutation.mutate({ provider });
 	};
 
-	const signInAsDev = async () => {
+	const signInAsDev = async (password: string) => {
 		setIsLoadingDev(true);
 		setDevError(null);
 		rememberLastUsedMethod("dev");
@@ -114,12 +115,16 @@ function SignInPage() {
 		try {
 			let result = await postAuth("/api/auth/sign-in/email", {
 				email: DEV_EMAIL,
-				password: DEV_PASSWORD,
+				password,
 			});
-			if (!result.ok && result.data.code === "INVALID_EMAIL_OR_PASSWORD") {
+			if (
+				!result.ok &&
+				result.data.code === "INVALID_EMAIL_OR_PASSWORD" &&
+				seededPasswordFor(env.NEXT_PUBLIC_API_URL)
+			) {
 				const signUp = await postAuth("/api/auth/sign-up/email", {
 					email: DEV_EMAIL,
-					password: DEV_PASSWORD,
+					password,
 					name: DEV_NAME,
 				});
 				if (!signUp.ok) {
@@ -129,7 +134,7 @@ function SignInPage() {
 				}
 				result = await postAuth("/api/auth/sign-in/email", {
 					email: DEV_EMAIL,
-					password: DEV_PASSWORD,
+					password,
 				});
 			}
 			if (!result.ok) {
@@ -254,24 +259,11 @@ function SignInPage() {
 
 							{(env.NODE_ENV === "development" ||
 								env.NEXT_PUBLIC_API_URL.startsWith("http://")) && (
-								<div className="mt-6 flex w-full flex-col gap-2 border-t pt-6">
-									<Button
-										variant="ghost"
-										size="sm"
-										onClick={signInAsDev}
-										className="w-full text-muted-foreground"
-										disabled={isLoadingDev}
-									>
-										{isLoadingDev
-											? "Signing in..."
-											: "Sign in as Local Admin (dev)"}
-									</Button>
-									{devError && (
-										<p className="cursor-text select-text text-center text-xs text-destructive">
-											{devError}
-										</p>
-									)}
-								</div>
+								<LocalAdminSignIn
+									isLoading={isLoadingDev}
+									error={devError}
+									onSignIn={signInAsDev}
+								/>
 							)}
 						</>
 					)}

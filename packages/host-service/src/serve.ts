@@ -205,7 +205,7 @@ async function main(): Promise<void> {
 		startTerminalReaper(db);
 		startVitalsLog();
 		if (env.SUPERSET_HOST_RUN_MODE !== "sandbox")
-			startPlanPush(env.SUPERSET_API_URL);
+			startPlanPush(env.SUPERSET_API_URL, () => authProvider.getHeaders());
 		startLeaderboardPublisher({
 			participation: () => api.leaderboard.participating.query(),
 			state: fileStateStore(

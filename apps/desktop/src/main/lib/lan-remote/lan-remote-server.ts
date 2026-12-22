@@ -94,6 +94,8 @@ export interface LanRemoteServerDeps {
 	isRelayExposedInDb: () => boolean;
 	setRelayExposedInDb: (enabled: boolean) => void;
 	loadDesktopToken: () => Promise<{ token: string | null }>;
+	/** A one-time token that signs the paired phone in as this desktop. */
+	mintSignInToken: () => Promise<string | null>;
 	bundleDir?: string | null;
 }
 
@@ -140,6 +142,16 @@ const defaultDeps: LanRemoteServerDeps = {
 			.run();
 	},
 	loadDesktopToken: () => loadToken(),
+	mintSignInToken: async () => {
+		const { token } = await loadToken();
+		if (!token) return null;
+		const res = await fetch(
+			new URL("/api/auth/one-time-token/generate", getUpstreamOrigin("api")),
+			{ headers: { authorization: `Bearer ${token}` } },
+		);
+		if (!res.ok) return null;
+		return ((await res.json()) as { token?: string }).token ?? null;
+	},
 };
 
 function listLanInterfaces(): Array<{ interfaceName: string; ip: string }> {
@@ -964,9 +976,12 @@ export class LanRemoteServer {
 			}
 			this.pairAttempts.delete(clientIp);
 			const sessionToken = this.issueSessionToken();
+			const signInToken = await this.deps.mintSignInToken().catch(() => null);
 			res.writeHead(303, {
 				"set-cookie": `${GATE_COOKIE_NAME}=${encodeURIComponent(sessionToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800`,
-				location: "/?lanAutoSignIn=1",
+				location: signInToken
+					? `/#lanSignIn=${encodeURIComponent(signInToken)}`
+					: "/",
 				"cache-control": "no-store",
 				"referrer-policy": "no-referrer",
 			});

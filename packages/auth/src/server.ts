@@ -316,8 +316,9 @@ export const auth = betterAuth({
 	emailAndPassword: {
 		enabled: true,
 		disableSignUp:
-			process.env.NODE_ENV !== "development" &&
-			process.env.VERCEL_ENV !== "preview",
+			env.PRIVATE_SERVER === "1" ||
+			(process.env.NODE_ENV !== "development" &&
+				process.env.VERCEL_ENV !== "preview"),
 		autoSignIn: true,
 	},
 	socialProviders: {

@@ -55,7 +55,18 @@ function getCorsHeaders(origin: string | null, deploymentOrigin: string) {
 	};
 }
 
+// The routes a queue or a vendor calls. They skip their signature check in
+// development, so a private server, which runs in that mode, closes them.
+const UNATTENDED_ROUTES =
+	/^\/api\/(automations|chat-moves|chats|cloud-workspaces|environments|github|integrations|jobs|organization-plugins|organizations|pages|support)\//;
+
 export default function proxy(req: NextRequest) {
+	if (UNATTENDED_ROUTES.test(req.nextUrl.pathname)) {
+		return env.PRIVATE_SERVER === "1"
+			? new NextResponse(null, { status: 404 })
+			: NextResponse.next();
+	}
+
 	const origin = req.headers.get("origin");
 	const corsHeaders = getCorsHeaders(origin, req.nextUrl.origin);
 
@@ -79,5 +90,6 @@ export const config = {
 		"/api/desktop/version",
 		"/api/mobile/version",
 		"/api/proxy/linear-image",
+		"/api/(automations|chat-moves|chats|cloud-workspaces|environments|github|integrations|jobs|organization-plugins|organizations|pages|support)/(.*)",
 	],
 };

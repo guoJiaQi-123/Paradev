@@ -112,7 +112,9 @@ function writeSent(sent: Partial<Record<Kind, string>>) {
 
 let busy = false;
 
-async function tick(apiUrl: string) {
+type AuthHeaders = () => Promise<Record<string, string>>;
+
+async function tick(apiUrl: string, authHeaders: AuthHeaders) {
 	const settings = config();
 	if (!settings || busy) return;
 	const now = Date.now();
@@ -124,6 +126,7 @@ async function tick(apiUrl: string) {
 		const date = planDate(now);
 		const res = await fetch(
 			`${apiUrl.replace(/\/$/, "")}/api/daily-plan?view=day&date=${date}`,
+			{ headers: await authHeaders() },
 		);
 		if (!res.ok) throw new Error(`HTTP ${res.status}`);
 		const summary = (await res.json()) as PlanDaySummary;
@@ -142,6 +145,6 @@ async function tick(apiUrl: string) {
 }
 
 /** The plan's morning and evening Feishu cards, when feishu-notify is set up. */
-export function startPlanPush(apiUrl: string): void {
-	setInterval(() => void tick(apiUrl), TICK_MS).unref();
+export function startPlanPush(apiUrl: string, authHeaders: AuthHeaders): void {
+	setInterval(() => void tick(apiUrl, authHeaders), TICK_MS).unref();
 }

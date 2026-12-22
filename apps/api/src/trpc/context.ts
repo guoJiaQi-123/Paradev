@@ -25,7 +25,7 @@ function looksLikeJwt(token: string): boolean {
 	return parts.length === 3 && parts.every(Boolean);
 }
 
-async function sessionFromOAuthBearer(
+export async function sessionFromOAuthBearer(
 	headers: Headers,
 ): Promise<Session | null> {
 	const authorization = headers.get("authorization");

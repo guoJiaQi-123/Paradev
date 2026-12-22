@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { env } from "renderer/env.renderer";
+import { apiFetch } from "renderer/lib/apiFetch";
 import {
 	type DayPlanInsights,
 	type DayPlanRecord,
@@ -15,9 +15,7 @@ export type TodayPlan = DayPlanInsights & {
 
 const TODAY_PLAN_KEY = ["daily-plan", "today"] as const;
 
-function planUrl(query = ""): string {
-	return `${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}/api/daily-plan${query}`;
-}
+const PATH = "/api/daily-plan";
 
 /** Today's plan with what ran on it; `act` posts a plan action for today and reloads it. */
 export function useTodayPlan({ enabled = true }: { enabled?: boolean } = {}) {
@@ -26,7 +24,7 @@ export function useTodayPlan({ enabled = true }: { enabled?: boolean } = {}) {
 	const query = useQuery({
 		queryKey: [...TODAY_PLAN_KEY, date],
 		queryFn: async (): Promise<TodayPlan> => {
-			const res = await fetch(planUrl(`?view=day&date=${date}`));
+			const res = await apiFetch(`${PATH}?view=day&date=${date}`);
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			return {
 				...EMPTY_INSIGHTS,
@@ -39,7 +37,7 @@ export function useTodayPlan({ enabled = true }: { enabled?: boolean } = {}) {
 		refetchInterval: 5 * 60_000,
 	});
 	const act = async (body: Record<string, unknown>) => {
-		const res = await fetch(planUrl(), {
+		const res = await apiFetch(PATH, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
 			body: JSON.stringify({ ...body, date }),

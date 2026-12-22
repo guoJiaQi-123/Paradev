@@ -35,6 +35,7 @@ import {
 	type TerminalAgentBinding,
 } from "renderer/hooks/host-service/useTerminalAgentBindings";
 import { deriveTerminalAgentStatus } from "renderer/hooks/host-service/useTerminalAgentStatuses";
+import { apiFetch } from "renderer/lib/apiFetch";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
 import { hostQueryFn } from "renderer/lib/hostQueryFn";
 import { useCollections } from "renderer/routes/_authenticated/providers/CollectionsProvider";
@@ -88,10 +89,6 @@ interface SyncConflictState {
 	view: "day" | "week";
 	current: string;
 	url?: string;
-}
-
-function apiUrl(path: string): string {
-	return `${env.NEXT_PUBLIC_API_URL.replace(/\/+$/, "")}${path}`;
 }
 
 export function DailyPlanPage() {
@@ -193,10 +190,8 @@ export function DailyPlanPage() {
 		setLoading(true);
 		setError(null);
 		try {
-			const res = await fetch(
-				apiUrl(
-					`/api/daily-plan?view=day&date=${encodeURIComponent(targetDate)}`,
-				),
+			const res = await apiFetch(
+				`/api/daily-plan?view=day&date=${encodeURIComponent(targetDate)}`,
 			);
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			const data = (await res.json()) as {
@@ -223,10 +218,8 @@ export function DailyPlanPage() {
 		setLoading(true);
 		setError(null);
 		try {
-			const res = await fetch(
-				apiUrl(
-					`/api/daily-plan?view=week&week=${encodeURIComponent(targetWeek)}`,
-				),
+			const res = await apiFetch(
+				`/api/daily-plan?view=week&week=${encodeURIComponent(targetWeek)}`,
 			);
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			const data = (await res.json()) as {
@@ -246,10 +239,8 @@ export function DailyPlanPage() {
 		setLoading(true);
 		setError(null);
 		try {
-			const res = await fetch(
-				apiUrl(
-					`/api/daily-plan?view=month&month=${encodeURIComponent(targetMonth)}`,
-				),
+			const res = await apiFetch(
+				`/api/daily-plan?view=month&month=${encodeURIComponent(targetMonth)}`,
 			);
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			const data = (await res.json()) as {
@@ -267,7 +258,7 @@ export function DailyPlanPage() {
 
 	const fetchRecurring = useCallback(async () => {
 		try {
-			const res = await fetch(apiUrl("/api/daily-plan?view=recurring"));
+			const res = await apiFetch("/api/daily-plan?view=recurring");
 			if (!res.ok) return;
 			const data = (await res.json()) as { rules?: RecurringRule[] };
 			setRecurringRules(data.rules ?? []);
@@ -292,7 +283,7 @@ export function DailyPlanPage() {
 			const run = async () => {
 				setSaving(true);
 				try {
-					const res = await fetch(apiUrl("/api/daily-plan"), {
+					const res = await apiFetch("/api/daily-plan", {
 						method: "PUT",
 						headers: { "Content-Type": "application/json" },
 						body: JSON.stringify(payload),
@@ -412,7 +403,7 @@ export function DailyPlanPage() {
 			if (!title) return;
 			setCreatingRec(true);
 			try {
-				const res = await fetch(apiUrl("/api/daily-plan"), {
+				const res = await apiFetch("/api/daily-plan", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
@@ -469,7 +460,7 @@ export function DailyPlanPage() {
 			frequency: RecurringFrequency,
 		): Promise<Pick<PlanItem, "recurringId" | "source"> | null> => {
 			try {
-				const res = await fetch(apiUrl("/api/daily-plan"), {
+				const res = await apiFetch("/api/daily-plan", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
@@ -512,7 +503,7 @@ export function DailyPlanPage() {
 	const handleDeleteRecurring = useCallback(
 		async (rule: RecurringRule) => {
 			try {
-				const res = await fetch(apiUrl("/api/daily-plan"), {
+				const res = await apiFetch("/api/daily-plan", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
@@ -558,7 +549,7 @@ export function DailyPlanPage() {
 	const handleCarryItemToNextDay = useCallback(
 		async (fromDate: string, item: PlanItem) => {
 			try {
-				const res = await fetch(apiUrl("/api/daily-plan"), {
+				const res = await apiFetch("/api/daily-plan", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
@@ -622,7 +613,7 @@ export function DailyPlanPage() {
 	) => {
 		if (!dayPlan) return;
 		try {
-			const res = await fetch(apiUrl("/api/daily-plan"), {
+			const res = await apiFetch("/api/daily-plan", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ ...body, date: dayPlan.date }),
@@ -754,7 +745,7 @@ export function DailyPlanPage() {
 		setSyncingCol(col);
 		setSyncConflict(null);
 		try {
-			const res = await fetch(apiUrl("/api/daily-plan"), {
+			const res = await apiFetch("/api/daily-plan", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({

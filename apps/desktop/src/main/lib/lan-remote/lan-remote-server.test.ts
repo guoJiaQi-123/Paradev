@@ -33,6 +33,7 @@ describe("LanRemoteServer (official apps/mobile web gateway)", () => {
 			relayExposed = enabled;
 		},
 		loadDesktopToken: async () => ({ token: desktopToken }),
+		mintSignInToken: async () => "one-time",
 		bundleDir: (() => {
 			try {
 				readFileSync(join(repoBundleDir, "index.html"));
@@ -155,7 +156,7 @@ describe("LanRemoteServer (official apps/mobile web gateway)", () => {
 			{ redirect: "manual" },
 		);
 		expect(okPair.status).toBe(303);
-		expect(okPair.headers.get("location")).toBe("/?lanAutoSignIn=1");
+		expect(okPair.headers.get("location")).toBe("/#lanSignIn=one-time");
 
 		// Valid POST form token also sets HttpOnly cookie without leaking token in URL
 		const postPair = await fetch(`${base}/lan-pair`, {

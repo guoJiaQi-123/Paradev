@@ -1,4 +1,4 @@
-export { fetchDayPlan, planUrl, postPlan } from "./api";
+export { fetchDayPlan, planPath, postPlan } from "./api";
 export {
 	type DayPlan,
 	type DayRecord,

@@ -1,5 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { prompt } from "@superset/alert-prompt";
+import {
+	DEV_EMAIL,
+	DEV_NAME,
+	seededPasswordFor,
+} from "@superset/shared/dev-credentials";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { Button } from "@/components/ui/button";
@@ -8,10 +13,9 @@ import { authClient, signIn, signUp } from "@/lib/auth/client";
 import { env } from "@/lib/env";
 import { errorCopy } from "@/lib/errors";
 import { promptAndSaveCustomServer } from "@/lib/prompt-server-config";
+import { takeLanSignInToken } from "./utils/takeLanSignInToken";
 
-const DEV_EMAIL = "admin@local.test";
-const DEV_PASSWORD = "supersetdev";
-const DEV_NAME = "Local Admin";
+const seededPassword = seededPasswordFor(env.EXPO_PUBLIC_API_URL);
 
 /**
  * Dev-only sign-in helpers: an auto sign-in for a real local/sandbox setup
@@ -35,7 +39,7 @@ export function DevSignInOptions() {
 				let res = await signIn.email({ email, password });
 
 				// The seeded local admin is created on first use; real accounts are not.
-				if (res.error && email === DEV_EMAIL) {
+				if (res.error && email === DEV_EMAIL && seededPassword) {
 					const signUpRes = await signUp.email({
 						email,
 						password,
@@ -69,25 +73,7 @@ export function DevSignInOptions() {
 	// there's nothing setup-specific past this call.
 	useEffect(() => {
 		if (autoSignInAttempted.current) return;
-		if (
-			process.env.EXPO_PUBLIC_LAN_SAME_ORIGIN === "1" &&
-			typeof window !== "undefined"
-		) {
-			const params = new URLSearchParams(window.location.search);
-			if (params.get("lanAutoSignIn") === "1") {
-				autoSignInAttempted.current = true;
-				params.delete("lanAutoSignIn");
-				const cleanSearch = params.toString();
-				window.history.replaceState(
-					{},
-					"",
-					window.location.pathname + (cleanSearch ? `?${cleanSearch}` : ""),
-				);
-				void signInWithEmail(DEV_EMAIL, DEV_PASSWORD);
-				return;
-			}
-		}
-		const token = env.EXPO_PUBLIC_DEV_ONE_TIME_TOKEN;
+		const token = takeLanSignInToken() ?? env.EXPO_PUBLIC_DEV_ONE_TIME_TOKEN;
 		const verifyOneTime = (
 			authClient as {
 				oneTimeToken?: {
@@ -105,7 +91,7 @@ export function DevSignInOptions() {
 				})
 				.finally(() => setIsLoading(false));
 		}
-	}, [signInWithEmail]);
+	}, []);
 
 	const handlePromptSignIn = async () => {
 		const email = (
@@ -118,13 +104,16 @@ export function DevSignInOptions() {
 			})
 		)?.trim();
 		if (!email) return;
+		await promptPassword(email);
+	};
 
+	const promptPassword = async (email: string) => {
 		const password = await prompt({
 			title: t({ message: "Dev sign in" }),
 			message: t({
 				message: `Password for ${email}`,
 			}),
-			defaultValue: DEV_PASSWORD,
+			defaultValue: seededPassword ?? undefined,
 			confirmText: t({ message: "Sign in" }),
 			selectText: true,
 		});
@@ -137,7 +126,11 @@ export function DevSignInOptions() {
 		<View className="w-full items-center gap-2">
 			<Button
 				testID="dev-sign-in-button"
-				onPress={() => void signInWithEmail(DEV_EMAIL, DEV_PASSWORD)}
+				onPress={() =>
+					void (seededPassword
+						? signInWithEmail(DEV_EMAIL, seededPassword)
+						: promptPassword(DEV_EMAIL))
+				}
 				disabled={isLoading}
 				variant="outline"
 				size="lg"

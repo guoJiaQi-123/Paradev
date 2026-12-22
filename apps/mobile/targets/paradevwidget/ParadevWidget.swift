@@ -29,6 +29,9 @@ func fetchSummary() async -> Summary? {
   guard let url = URL(string: paradevApiUrl + "/api/widget-summary") else { return nil }
   var request = URLRequest(url: url)
   request.timeoutInterval = 10
+  if !paradevWidgetToken.isEmpty {
+    request.setValue("Bearer \(paradevWidgetToken)", forHTTPHeaderField: "Authorization")
+  }
   guard
     let (data, response) = try? await URLSession.shared.data(for: request),
     (response as? HTTPURLResponse)?.statusCode == 200

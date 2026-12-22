@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { NextResponse } from "next/server";
+import { type NextRequest, NextResponse } from "next/server";
+import { refuseUnknownWidget } from "@/lib/refuse-signed-out";
 import { readSynced } from "@/lib/synced-json";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,9 @@ function evolvingDir(): string {
  * What the phone's home-screen widget shows: sessions working or waiting on
  * the devbox (from the host's agent-status file) and today's plan progress.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+	const refused = await refuseUnknownWidget(req);
+	if (refused) return refused;
 	const status = await readSynced<Status>("agent-status", {
 		updatedAt: 0,
 		sessions: [],
