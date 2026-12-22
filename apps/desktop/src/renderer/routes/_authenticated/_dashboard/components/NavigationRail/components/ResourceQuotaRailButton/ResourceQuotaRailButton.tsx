@@ -1,3 +1,4 @@
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { Popover, PopoverContent, PopoverTrigger } from "@superset/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
 import { cn } from "@superset/ui/utils";
@@ -149,7 +150,8 @@ export function ResourceQuotaRailButton() {
 							title="刷新全部平台"
 							className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground disabled:opacity-50"
 						>
-							<RefreshCw
+							<SpinningIcon
+								icon={RefreshCw}
 								className={cn("size-3", isRefreshingAll && "animate-spin")}
 							/>
 							<span>{isRefreshingAll ? "刷新中" : "刷新"}</span>

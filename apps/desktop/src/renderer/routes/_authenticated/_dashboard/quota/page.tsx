@@ -1,3 +1,4 @@
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { Popover, PopoverContent, PopoverTrigger } from "@superset/ui/popover";
 import { cn } from "@superset/ui/utils";
 import { createFileRoute } from "@tanstack/react-router";
@@ -125,7 +126,8 @@ function QuotaBoardPage() {
 							onClick={refreshAll}
 							className="flex items-center gap-1.5 rounded-md bg-foreground px-2.5 py-1 font-medium text-background text-xs transition-opacity hover:opacity-90 disabled:opacity-50"
 						>
-							<RefreshCw
+							<SpinningIcon
+								icon={RefreshCw}
 								className={cn("size-3.5", isRefreshingAll && "animate-spin")}
 							/>
 							<span>{isRefreshingAll ? "刷新中..." : "刷新全部"}</span>

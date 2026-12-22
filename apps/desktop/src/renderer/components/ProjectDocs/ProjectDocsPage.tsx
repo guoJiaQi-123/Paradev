@@ -1,3 +1,4 @@
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { Button } from "@superset/ui/button";
 import {
 	Dialog,
@@ -643,7 +644,8 @@ export function ProjectDocsPage() {
 											disabled={spacesQuery.isFetching || docsQuery.isFetching}
 											onClick={() => void handleRefreshAll()}
 										>
-											<LuRefreshCw
+											<SpinningIcon
+												icon={LuRefreshCw}
 												className={cn(
 													"size-3.5",
 													(spacesQuery.isFetching || docsQuery.isFetching) &&
@@ -727,7 +729,10 @@ export function ProjectDocsPage() {
 											onClick={() => void handleLogin()}
 										>
 											{loginMutation.isPending ? (
-												<LuLoaderCircle className="mr-1.5 size-3.5 animate-spin" />
+												<SpinningIcon
+													icon={LuLoaderCircle}
+													className="mr-1.5 size-3.5 animate-spin"
+												/>
 											) : (
 												<LuLogIn className="mr-1.5 size-3.5" />
 											)}
@@ -746,7 +751,10 @@ export function ProjectDocsPage() {
 									<div className="flex flex-col gap-0.5 px-2 pb-2">
 										{spacesQuery.isLoading && spaces.length === 0 && (
 											<div className="flex items-center justify-center gap-2 py-6 text-[11px] text-muted-foreground">
-												<LuLoaderCircle className="size-3.5 animate-spin" />
+												<SpinningIcon
+													icon={LuLoaderCircle}
+													className="size-3.5 animate-spin"
+												/>
 												<span>正在加载项目空间…</span>
 											</div>
 										)}
@@ -892,7 +900,10 @@ export function ProjectDocsPage() {
 										</div>
 										{isLoadingLists && filteredDocs.length === 0 ? (
 											<div className="flex items-center justify-center gap-2 py-12 text-xs text-muted-foreground">
-												<LuLoaderCircle className="size-4 animate-spin" />
+												<SpinningIcon
+													icon={LuLoaderCircle}
+													className="size-4 animate-spin"
+												/>
 												<span>正在从妙搭加载项目文档…</span>
 											</div>
 										) : filteredDocs.length === 0 ? (
@@ -1013,7 +1024,10 @@ export function ProjectDocsPage() {
 											onClick={() => void handleCopyShare()}
 										>
 											{createShareMutation.isPending ? (
-												<LuLoaderCircle className="size-3.5 animate-spin" />
+												<SpinningIcon
+													icon={LuLoaderCircle}
+													className="size-3.5 animate-spin"
+												/>
 											) : (
 												<LuShare2 className="size-3.5" />
 											)}
@@ -1055,7 +1069,10 @@ export function ProjectDocsPage() {
 								<div className="relative min-h-0 flex-1">
 									{readDocQuery.isLoading ? (
 										<div className="flex h-full items-center justify-center gap-2 text-xs text-muted-foreground">
-											<LuLoaderCircle className="size-4 animate-spin" />
+											<SpinningIcon
+												icon={LuLoaderCircle}
+												className="size-4 animate-spin"
+											/>
 											<span>正在加载 HTML 报告…</span>
 										</div>
 									) : readDocQuery.data?.url ? (
@@ -1085,7 +1102,10 @@ export function ProjectDocsPage() {
 												onClick={() => void readDocQuery.refetch()}
 											>
 												{readDocQuery.isFetching && (
-													<LuLoaderCircle className="mr-1.5 size-3.5 animate-spin" />
+													<SpinningIcon
+														icon={LuLoaderCircle}
+														className="mr-1.5 size-3.5 animate-spin"
+													/>
 												)}
 												重试
 											</Button>
@@ -1097,7 +1117,10 @@ export function ProjectDocsPage() {
 							<div className="flex h-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
 								{isLoadingLists ? (
 									<>
-										<LuLoaderCircle className="size-5 animate-spin opacity-60" />
+										<SpinningIcon
+											icon={LuLoaderCircle}
+											className="size-5 animate-spin opacity-60"
+										/>
 										<p>正在加载项目文档…</p>
 									</>
 								) : (
@@ -1162,7 +1185,10 @@ export function ProjectDocsPage() {
 						>
 							{ensureSpaceMutation.isPending ? (
 								<>
-									<LuLoaderCircle className="mr-1.5 size-3.5 animate-spin" />
+									<SpinningIcon
+										icon={LuLoaderCircle}
+										className="mr-1.5 size-3.5 animate-spin"
+									/>
 									创建中…
 								</>
 							) : (
@@ -1259,7 +1285,10 @@ export function ProjectDocsPage() {
 						>
 							{uploadFileMutation.isPending ? (
 								<>
-									<LuLoaderCircle className="mr-1.5 size-3.5 animate-spin" />
+									<SpinningIcon
+										icon={LuLoaderCircle}
+										className="mr-1.5 size-3.5 animate-spin"
+									/>
 									上传中…
 								</>
 							) : (

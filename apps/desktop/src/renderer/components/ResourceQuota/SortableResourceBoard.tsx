@@ -14,6 +14,7 @@ import {
 	verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { cn } from "@superset/ui/utils";
 import type { QuotaResource } from "lib/trpc/routers/resource-quota";
 import {
@@ -193,7 +194,8 @@ export function SortableResourceCard({
 						title={`单独刷新 ${item.name}`}
 						className="flex size-5 items-center justify-center rounded text-muted-foreground/70 transition-colors hover:bg-fill-hover hover:text-foreground disabled:opacity-40"
 					>
-						<RefreshCw
+						<SpinningIcon
+							icon={RefreshCw}
 							className={cn("size-3", isRefreshing && "animate-spin")}
 						/>
 					</button>

@@ -1,3 +1,4 @@
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { cn } from "@superset/ui/utils";
 import {
 	ArrowLeft,
@@ -297,7 +298,8 @@ export function WebAppPageShell({
 									title="刷新页面"
 									className="flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
 								>
-									<RefreshCw
+									<SpinningIcon
+										icon={RefreshCw}
 										className={cn(
 											"size-3.5",
 											runtimeState.isLoading && "animate-spin",
@@ -333,7 +335,7 @@ export function WebAppPageShell({
 			<div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
 				{isResolving || isStarting ? (
 					<div className="flex flex-1 flex-col items-center justify-center gap-2 text-muted-foreground text-sm">
-						<Loader2 className="size-5 animate-spin" />
+						<SpinningIcon icon={Loader2} className="size-5 animate-spin" />
 						<span>
 							{isStarting
 								? `正在启动 ${title} 本地服务...`

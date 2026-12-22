@@ -31,6 +31,7 @@ import {
 	AlertDialogHeader,
 	AlertDialogTitle,
 } from "@superset/ui/alert-dialog";
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { Button } from "@superset/ui/button";
 import {
 	Dialog,
@@ -297,7 +298,9 @@ function StatusBadge({ room }: { room: Room }) {
 				live ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground",
 			)}
 		>
-			{live && <LuLoaderCircle className="size-3 animate-spin" />}
+			{live && (
+				<SpinningIcon icon={LuLoaderCircle} className="size-3 animate-spin" />
+			)}
 			{room.status === "running" && needsResearch(room)
 				? "调研中"
 				: STATUS_LABEL[room.status]}
@@ -855,7 +858,10 @@ function NewRoomDialog({
 						</div>
 						{!isFetched && hostUrl && (
 							<p className="flex items-center gap-2 text-muted-foreground text-sm">
-								<LuLoaderCircle className="size-4 animate-spin" />{" "}
+								<SpinningIcon
+									icon={LuLoaderCircle}
+									className="size-4 animate-spin"
+								/>{" "}
 								正在读取可用的 agent…
 							</p>
 						)}
@@ -1016,7 +1022,10 @@ function AddMemberDialog({
 						<Label>模型</Label>
 						{!isFetched ? (
 							<p className="flex items-center gap-2 text-muted-foreground text-sm">
-								<LuLoaderCircle className="size-4 animate-spin" />{" "}
+								<SpinningIcon
+									icon={LuLoaderCircle}
+									className="size-4 animate-spin"
+								/>{" "}
 								正在读取可用的 agent…
 							</p>
 						) : agents.length === 0 ? (
@@ -1105,7 +1114,10 @@ function MessageView({
 						由「{message.label}」整理
 					</span>
 					{streaming && (
-						<LuLoaderCircle className="size-3.5 animate-spin text-muted-foreground" />
+						<SpinningIcon
+							icon={LuLoaderCircle}
+							className="size-3.5 animate-spin text-muted-foreground"
+						/>
 					)}
 					{message.status === "done" && (
 						<Button
@@ -1197,7 +1209,10 @@ function MessageView({
 				)}
 				{streaming && message.activity && (
 					<p className="mt-1 flex items-center gap-1.5 truncate text-muted-foreground text-xs italic">
-						<LuLoaderCircle className="size-3 shrink-0 animate-spin" />
+						<SpinningIcon
+							icon={LuLoaderCircle}
+							className="size-3 shrink-0 animate-spin"
+						/>
 						{message.activity}
 					</p>
 				)}
@@ -1582,7 +1597,10 @@ function RoomDetail({ room }: { room: Room }) {
 						{busy ? (
 							<>
 								<span className="flex items-center gap-1.5 text-muted-foreground text-sm">
-									<LuLoaderCircle className="size-3.5 animate-spin" />
+									<SpinningIcon
+										icon={LuLoaderCircle}
+										className="size-3.5 animate-spin"
+									/>
 									{room.status === "summarizing"
 										? "正在写总结…"
 										: speakingNames
@@ -1908,7 +1926,11 @@ export function DiscussionRoomPage() {
 						<div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
 							{!loaded ? (
 								<p className="flex items-center gap-2 p-3 text-muted-foreground text-sm">
-									<LuLoaderCircle className="size-4 animate-spin" /> 正在加载…
+									<SpinningIcon
+										icon={LuLoaderCircle}
+										className="size-4 animate-spin"
+									/>{" "}
+									正在加载…
 								</p>
 							) : loadError ? (
 								<div className="space-y-2 p-3 text-sm">
@@ -1953,7 +1975,10 @@ export function DiscussionRoomPage() {
 						</Centered>
 					) : (
 						<Centered>
-							<LuLoaderCircle className="size-5 animate-spin" />
+							<SpinningIcon
+								icon={LuLoaderCircle}
+								className="size-5 animate-spin"
+							/>
 						</Centered>
 					)}
 				</ResizablePanel>

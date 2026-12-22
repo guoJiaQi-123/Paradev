@@ -1,4 +1,5 @@
 import { QrCodeSvg } from "@superset/ui/app-store-qr";
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { Popover, PopoverContent, PopoverTrigger } from "@superset/ui/popover";
 import { Switch } from "@superset/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@superset/ui/tooltip";
@@ -227,7 +228,8 @@ export function LanRemoteRailButton() {
 									onClick={() => rotateMutation.mutate()}
 									className="flex items-center gap-1 rounded px-1.5 py-0.5 hover:bg-fill-hover hover:text-foreground"
 								>
-									<RefreshCw
+									<SpinningIcon
+										icon={RefreshCw}
 										className={cn(
 											"size-3",
 											rotateMutation.isPending && "animate-spin",

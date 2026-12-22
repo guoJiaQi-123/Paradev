@@ -1,4 +1,5 @@
 import type { WorkspaceStore } from "@superset/panes";
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { cn } from "@superset/ui/utils";
 import { useWorkspaceClient } from "@superset/workspace-client";
 import { useQuery } from "@tanstack/react-query";
@@ -232,7 +233,8 @@ export function SessionModelUsageSection({
 				}}
 				className="flex size-5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
 			>
-				<RefreshCw
+				<SpinningIcon
+					icon={RefreshCw}
 					className={cn(
 						"size-3",
 						(usageQuery.isFetching || savedSessionsQuery.isFetching) &&

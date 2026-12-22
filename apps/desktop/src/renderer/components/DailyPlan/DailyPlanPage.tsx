@@ -1,3 +1,4 @@
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { toast } from "@superset/ui/sonner";
 import { cn } from "@superset/ui/utils";
 import { useLiveQuery } from "@tanstack/react-db";
@@ -1732,7 +1733,10 @@ export function DailyPlanPage() {
 																				({groupWorkspaces.length})
 																			</span>
 																			{hasWorking && (
-																				<Loader2 className="size-2.5 shrink-0 animate-spin text-emerald-700 dark:text-emerald-300" />
+																				<SpinningIcon
+																					icon={Loader2}
+																					className="size-2.5 shrink-0 animate-spin text-emerald-700 dark:text-emerald-300"
+																				/>
 																			)}
 																		</button>
 																		<button
@@ -1820,7 +1824,10 @@ export function DailyPlanPage() {
 																				{liveName}
 																			</span>
 																			{isWorking && (
-																				<Loader2 className="size-2.5 shrink-0 animate-spin text-emerald-700 dark:text-emerald-300" />
+																				<SpinningIcon
+																					icon={Loader2}
+																					className="size-2.5 shrink-0 animate-spin text-emerald-700 dark:text-emerald-300"
+																				/>
 																			)}
 																		</button>
 																		<button
@@ -1993,7 +2000,10 @@ export function DailyPlanPage() {
 																							{gw.name}
 																						</span>
 																						{isWorking && (
-																							<Loader2 className="size-2.5 animate-spin text-emerald-700 dark:text-emerald-300" />
+																							<SpinningIcon
+																								icon={Loader2}
+																								className="size-2.5 animate-spin text-emerald-700 dark:text-emerald-300"
+																							/>
 																						)}
 																					</button>
 																				);
@@ -2302,7 +2312,10 @@ export function DailyPlanPage() {
 								className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-fill-hover disabled:opacity-50"
 							>
 								{syncingCol === "plan" ? (
-									<Loader2 className="size-3.5 animate-spin" />
+									<SpinningIcon
+										icon={Loader2}
+										className="size-3.5 animate-spin"
+									/>
 								) : (
 									<UploadCloud className="size-3.5" />
 								)}
@@ -2315,7 +2328,10 @@ export function DailyPlanPage() {
 								className="inline-flex items-center gap-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-fill-hover disabled:opacity-50"
 							>
 								{syncingCol === "review" ? (
-									<Loader2 className="size-3.5 animate-spin" />
+									<SpinningIcon
+										icon={Loader2}
+										className="size-3.5 animate-spin"
+									/>
 								) : (
 									<UploadCloud className="size-3.5" />
 								)}
@@ -2344,7 +2360,10 @@ export function DailyPlanPage() {
 						}}
 						className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-fill-hover hover:text-foreground"
 					>
-						<RefreshCw className={cn("size-3.5", loading && "animate-spin")} />
+						<SpinningIcon
+							icon={RefreshCw}
+							className={cn("size-3.5", loading && "animate-spin")}
+						/>
 					</button>
 				</div>
 			</header>
@@ -2433,7 +2452,7 @@ export function DailyPlanPage() {
 							className="inline-flex items-center gap-1 rounded-md bg-foreground px-3 py-1 text-xs font-medium text-background transition-opacity hover:opacity-90 disabled:opacity-40"
 						>
 							{creatingRec ? (
-								<Loader2 className="size-3 animate-spin" />
+								<SpinningIcon icon={Loader2} className="size-3 animate-spin" />
 							) : (
 								<Plus className="size-3" />
 							)}

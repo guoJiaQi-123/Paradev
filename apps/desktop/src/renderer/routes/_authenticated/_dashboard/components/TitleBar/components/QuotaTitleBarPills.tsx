@@ -1,3 +1,4 @@
+import { SpinningIcon } from "@superset/ui/atoms/SpinningIcon";
 import { Popover, PopoverContent, PopoverTrigger } from "@superset/ui/popover";
 import { cn } from "@superset/ui/utils";
 import { useNavigate } from "@tanstack/react-router";
@@ -185,7 +186,8 @@ export function QuotaTitleBarPills() {
 							onClick={refreshAll}
 							className="flex items-center gap-1 rounded px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-fill-hover hover:text-foreground disabled:opacity-50"
 						>
-							<RefreshCw
+							<SpinningIcon
+								icon={RefreshCw}
 								className={cn("size-3", isRefreshingAll && "animate-spin")}
 							/>
 							<span>{isRefreshingAll ? "刷新中" : "刷新"}</span>
