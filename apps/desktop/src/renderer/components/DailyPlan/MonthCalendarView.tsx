@@ -1,6 +1,7 @@
 import { cn } from "@superset/ui/utils";
 import { ChevronDown, FileText } from "lucide-react";
 import { useMemo, useState } from "react";
+import { useToday } from "./hooks/useToday";
 import {
 	getIsoWeekKey,
 	type MonthDaySummary,
@@ -8,7 +9,6 @@ import {
 	type PlanItem,
 	PRIORITY_META,
 	subtaskProgress,
-	todayBeijing,
 	WEEKDAYS_MON_FIRST,
 } from "./types";
 
@@ -38,7 +38,7 @@ export function MonthCalendarView({
 	onOpenWeek,
 	renderGoalList,
 }: MonthCalendarViewProps) {
-	const today = todayBeijing();
+	const today = useToday();
 	const [monthPanelOpen, setMonthPanelOpen] = useState(false);
 
 	const { weeksGrid, stats } = useMemo(() => {

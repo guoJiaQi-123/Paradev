@@ -223,11 +223,11 @@ export const RECURRING_OPTIONS: { value: RecurringFrequency; label: string }[] =
 		{ value: "weekly", label: "每周" },
 	];
 
-export function todayBeijing(): string {
-	const now = new Date(Date.now() + 8 * 3600 * 1000);
-	const y = now.getUTCFullYear();
-	const m = String(now.getUTCMonth() + 1).padStart(2, "0");
-	const d = String(now.getUTCDate()).padStart(2, "0");
+export function todayBeijing(now: Date = new Date()): string {
+	const beijing = new Date(now.getTime() + 8 * 3600 * 1000);
+	const y = beijing.getUTCFullYear();
+	const m = String(beijing.getUTCMonth() + 1).padStart(2, "0");
+	const d = String(beijing.getUTCDate()).padStart(2, "0");
 	return `${y}-${m}-${d}`;
 }
 

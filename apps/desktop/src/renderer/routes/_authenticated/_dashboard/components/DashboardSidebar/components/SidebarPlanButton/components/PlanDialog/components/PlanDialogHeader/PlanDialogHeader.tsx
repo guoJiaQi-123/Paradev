@@ -7,6 +7,7 @@ import {
 	getIsoWeekKey,
 	WEEKDAYS_ZH,
 } from "renderer/components/DailyPlan/types";
+import { useNow } from "renderer/hooks/useNow";
 import { type ReviewState, reviewState } from "../../../../utils/reviewState";
 import { FocusMeter } from "./components/FocusMeter";
 
@@ -35,11 +36,12 @@ export function PlanDialogHeader({
 	plan: TodayPlan | undefined;
 	onOpenPlan: () => void;
 }) {
+	const now = useNow(60_000);
 	const week = Number(getIsoWeekKey(date).split("-W")[1]);
 	const items =
 		plan?.day.items.filter((item) => item.status !== "dropped") ?? [];
 	const done = items.filter((item) => item.status === "done").length;
-	const hint = plan ? REVIEW_HINT[reviewState(plan.day.reviewNote)] : null;
+	const hint = plan ? REVIEW_HINT[reviewState(plan.day.reviewNote, now)] : null;
 	return (
 		<div className="flex shrink-0 items-start justify-between gap-4 border-b px-8 pt-6 pb-5">
 			<div className="min-w-0 space-y-1.5">

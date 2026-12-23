@@ -49,6 +49,7 @@ import { useNotificationStore } from "renderer/stores/notifications";
 import { EditableSubtaskTitle } from "./EditableSubtaskTitle";
 import { GoalActivity } from "./GoalActivity";
 import { useLaunchGoalWorkspace } from "./hooks/useLaunchGoalWorkspace";
+import { useToday } from "./hooks/useToday";
 import { MonthCalendarView } from "./MonthCalendarView";
 import {
 	type DailySummary,
@@ -121,6 +122,7 @@ export function DailyPlanPage() {
 		[collections],
 	);
 
+	const today = useToday();
 	const [view, setView] = useState<PlanViewMode>("day");
 	const [date, setDate] = useState<string>(() => todayBeijing());
 	const [weekKey, setWeekKey] = useState<string>(() =>
@@ -1494,7 +1496,7 @@ export function DailyPlanPage() {
 																			sessions={
 																				insights.activity.goals[item.id] ?? []
 																			}
-																			isToday={target.key === todayBeijing()}
+																			isToday={target.key === today}
 																		/>
 																	)}
 															</div>
@@ -2619,33 +2621,32 @@ export function DailyPlanPage() {
 							</div>
 						)}
 
-						{dayPlan.date === todayBeijing() &&
-							insights.longRunning.length > 0 && (
-								<div className="flex items-center justify-between gap-3 rounded-lg border border-sky-500/30 bg-sky-500/8 px-3.5 py-2.5 text-xs">
-									<span className="text-foreground/90">
-										<b>{insights.longRunning.length}</b> 个目标已经连着排了 3
-										天以上，更像要做几周的项目。收进本周核心目标？
-									</span>
-									<button
-										type="button"
-										onClick={() =>
-											void postDayAction(
-												{
-													action: "promote-to-week",
-													itemIds: insights.longRunning,
-												},
-												"已收进本周核心目标",
-											)
-										}
-										className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-500/20 px-2.5 py-1 font-medium text-sky-700 dark:text-sky-300 transition-colors hover:bg-sky-500/30"
-									>
-										<span>收进本周</span>
-										<ArrowRight className="size-3" />
-									</button>
-								</div>
-							)}
+						{dayPlan.date === today && insights.longRunning.length > 0 && (
+							<div className="flex items-center justify-between gap-3 rounded-lg border border-sky-500/30 bg-sky-500/8 px-3.5 py-2.5 text-xs">
+								<span className="text-foreground/90">
+									<b>{insights.longRunning.length}</b> 个目标已经连着排了 3
+									天以上，更像要做几周的项目。收进本周核心目标？
+								</span>
+								<button
+									type="button"
+									onClick={() =>
+										void postDayAction(
+											{
+												action: "promote-to-week",
+												itemIds: insights.longRunning,
+											},
+											"已收进本周核心目标",
+										)
+									}
+									className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-500/20 px-2.5 py-1 font-medium text-sky-700 dark:text-sky-300 transition-colors hover:bg-sky-500/30"
+								>
+									<span>收进本周</span>
+									<ArrowRight className="size-3" />
+								</button>
+							</div>
+						)}
 
-						{dayPlan.date === todayBeijing() && (
+						{dayPlan.date === today && (
 							<WeekGoalPicker
 								projects={insights.projects}
 								activity={insights.activity.goals}

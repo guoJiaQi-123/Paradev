@@ -15,6 +15,7 @@ import { PlanDialogHeader } from "./components/PlanDialogHeader";
 import { ReviewPanel } from "./components/ReviewPanel";
 import { TodayGoals } from "./components/TodayGoals";
 import type { GoalScope } from "./components/TodayGoals/components/UnplannedWork/components/AssignGoalMenu";
+import { usePlanDay } from "./hooks/usePlanDay";
 
 /** Today's plan and review in one centered dialog: goals on the left, the review on the right. */
 export function PlanDialog({
@@ -25,7 +26,10 @@ export function PlanDialog({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const navigate = useNavigate();
-	const { date, plan, isError, refetch, act } = useTodayPlan({ live: open });
+	const { date, plan, isError, refetch, act } = useTodayPlan({
+		live: open,
+		day: usePlanDay(open),
+	});
 	const launchGoalWorkspace = useLaunchGoalWorkspace();
 	const [busy, setBusy] = useState(false);
 	const [learned, setLearned] = useState("");

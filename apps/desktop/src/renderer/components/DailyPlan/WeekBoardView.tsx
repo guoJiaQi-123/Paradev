@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { EditableSubtaskTitle } from "./EditableSubtaskTitle";
+import { useToday } from "./hooks/useToday";
 import {
 	type DailySummary,
 	type DayPlanRecord,
@@ -23,7 +24,6 @@ import {
 	type PlanPriority,
 	PRIORITY_META,
 	subtaskProgress,
-	todayBeijing,
 	type WeekPlanRecord,
 } from "./types";
 
@@ -59,7 +59,7 @@ export function WeekBoardView({
 	onGenerateWeekReview,
 	renderGoalList,
 }: WeekBoardViewProps) {
-	const today = todayBeijing();
+	const today = useToday();
 	const [topPanelOpen, setTopPanelOpen] = useState(true);
 	const [draftByDate, setDraftByDate] = useState<Record<string, string>>({});
 	const [priorityByDate, setPriorityByDate] = useState<

@@ -1,17 +1,19 @@
 import { useState } from "react";
 import { TbChecklist } from "react-icons/tb";
 import { useTodayPlan } from "renderer/components/DailyPlan/hooks/useTodayPlan";
+import { useNow } from "renderer/hooks/useNow";
 import { PlanDialog } from "./components/PlanDialog";
 import { reviewState } from "./utils/reviewState";
 
 export function SidebarPlanButton() {
 	const [open, setOpen] = useState(false);
 	const { plan } = useTodayPlan();
+	const now = useNow(60_000);
 	const items =
 		plan?.day.items.filter((item) => item.status !== "dropped") ?? [];
 	const done = items.filter((item) => item.status === "done").length;
 	const reviewDue =
-		plan !== undefined && reviewState(plan.day.reviewNote) === "due";
+		plan !== undefined && reviewState(plan.day.reviewNote, now) === "due";
 	return (
 		<>
 			<button

@@ -5,8 +5,8 @@ import {
 	type DayPlanRecord,
 	EMPTY_INSIGHTS,
 	type PlanItem,
-	todayBeijing,
 } from "../../types";
+import { useToday } from "../useToday";
 
 export type TodayPlan = DayPlanInsights & {
 	day: DayPlanRecord;
@@ -20,16 +20,19 @@ const PATH = "/api/daily-plan";
 const REFRESH_MS = 5 * 60_000;
 const LIVE_REFRESH_MS = 15_000;
 
-/** Today's plan with what ran on it; `act` posts a plan action for today and reloads it. */
+/** Today's plan, or `day`'s, with what ran on it; `act` posts a plan action for that day and reloads it. */
 export function useTodayPlan({
 	enabled = true,
 	live = false,
+	day,
 }: {
 	enabled?: boolean;
 	live?: boolean;
+	day?: string;
 } = {}) {
 	const queryClient = useQueryClient();
-	const date = todayBeijing();
+	const today = useToday();
+	const date = day ?? today;
 	const query = useQuery({
 		queryKey: [...TODAY_PLAN_KEY, date],
 		queryFn: async (): Promise<TodayPlan> => {
