@@ -8,6 +8,7 @@ import { createApp } from "./app";
 import { getSupervisor, startDaemonBootstrap } from "./daemon";
 import { env } from "./env";
 import { installConsoleTimestamps } from "./log-timestamps";
+import { startModelCatalogWarmup } from "./model-catalog/warmup";
 import { startPlanPush } from "./plan-push";
 import {
 	ConfigFileSessionTokenSource,
@@ -204,8 +205,10 @@ async function main(): Promise<void> {
 
 		startTerminalReaper(db);
 		startVitalsLog();
-		if (env.SUPERSET_HOST_RUN_MODE !== "sandbox")
+		if (env.SUPERSET_HOST_RUN_MODE !== "sandbox") {
 			startPlanPush(env.SUPERSET_API_URL, () => authProvider.getHeaders());
+			startModelCatalogWarmup(db);
+		}
 		startLeaderboardPublisher({
 			participation: () => api.leaderboard.participating.query(),
 			state: fileStateStore(
