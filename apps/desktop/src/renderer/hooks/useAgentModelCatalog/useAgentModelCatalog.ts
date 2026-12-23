@@ -5,9 +5,7 @@ import {
 } from "@superset/shared/agent-models";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { getHostServiceClientByUrl } from "renderer/lib/host-service-client";
-
-const freshFor = (query: { state: { data?: AgentModelCatalog } }) =>
-	query.state.data?.availability === "reported" ? 30_000 : 0;
+import { loadModelCatalog } from "./utils/loadModelCatalog";
 
 type Surface = "chat" | "terminal";
 type Agent = {
@@ -19,6 +17,7 @@ type Agent = {
 	surface?: Surface;
 };
 type Catalog = AgentModelCatalog & {
+	/** Waiting for a first list; a later check for new models is silent. */
 	loading: boolean;
 	/** The host has answered, or failed to, at least once. */
 	settled: boolean;
@@ -60,28 +59,20 @@ export function useAgentModelCatalog(
 			matchedSessionId,
 		];
 	};
-	const queryFn = (agent: Agent) => () => {
-		const sessionId =
-			agent.presetId === session?.presetId ? session?.id : undefined;
-		// A first load takes the host's cached list, so the picker fills at once.
-		const refresh =
-			sessionId !== undefined ||
-			queryClient.getQueryData(queryKey(agent)) !== undefined;
-		return getHostServiceClientByUrl(hostUrl as string).agents.models.query({
+	const ask = (agent: Agent) => (refresh: boolean) =>
+		getHostServiceClientByUrl(hostUrl as string).agents.models.query({
 			agent: agent.id,
 			surface: agent.surface ?? surface,
 			workspaceId,
 			projectId,
-			sessionId,
+			sessionId: agent.presetId === session?.presetId ? session?.id : undefined,
 			refresh,
 		});
-	};
 	const queries = useQueries({
 		queries: agents.map((agent) => ({
 			queryKey: queryKey(agent),
-			queryFn: queryFn(agent),
+			queryFn: () => ask(agent)(false),
 			enabled: false,
-			staleTime: freshFor,
 			gcTime: 30 * 60_000,
 			retry: false,
 		})),
@@ -91,20 +82,17 @@ export function useAgentModelCatalog(
 			const query = queries[index];
 			const load = () => {
 				if (!hostUrl) return;
-				void queryClient
-					.fetchQuery({
-						queryKey: queryKey(agent),
-						queryFn: queryFn(agent),
-						staleTime: freshFor,
-						retry: false,
-					})
-					.catch(() => undefined);
+				void loadModelCatalog(queryClient, queryKey(agent), ask(agent)).catch(
+					() => undefined,
+				);
 			};
 			return [
 				agent.id,
 				{
 					...(query?.data ?? bundledCatalog(agent)),
-					loading: query?.isFetching ?? false,
+					loading:
+						(query?.isFetching ?? false) &&
+						query?.data?.availability !== "reported",
 					settled: query?.isFetched ?? false,
 					key: JSON.stringify(queryKey(agent)),
 					load,
