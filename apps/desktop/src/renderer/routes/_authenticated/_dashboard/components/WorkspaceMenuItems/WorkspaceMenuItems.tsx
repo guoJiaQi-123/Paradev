@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import {
 	LuArchive,
 	LuBellOff,
+	LuCircleStop,
 	LuClipboard,
 	LuCopy,
 	LuEye,
@@ -229,8 +230,17 @@ export function WorkspaceMenuItems({
 			)}
 			{actions.onArchive && (
 				<Item onSelect={actions.onArchive}>
-					<LuArchive className={icon} />
-					<Trans>Archive</Trans>
+					{state.isCloudWorkspace ? (
+						<>
+							<LuArchive className={icon} />
+							<Trans>Archive</Trans>
+						</>
+					) : (
+						<>
+							<LuCircleStop className={icon} />
+							<span>归档并停止终端</span>
+						</>
+					)}
 					{showDeleteShortcut && <Shortcut>{deleteHotkeyText}</Shortcut>}
 				</Item>
 			)}

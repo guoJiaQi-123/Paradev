@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { HiChevronRight } from "react-icons/hi2";
 import { LuCloud, LuLaptop, LuServer } from "react-icons/lu";
 import { useSidebarSectionsCollapseStore } from "renderer/stores/sidebar-sections-collapse";
+import { SidebarHostGroupProvider } from "../../providers/SidebarHostGroupProvider";
 import type { DashboardSidebarProject } from "../../types";
 import {
 	groupProjectsByHost,
@@ -64,7 +65,9 @@ export function DashboardSidebarHostGroups({
 					</span>
 				</button>
 				{!isCollapsed && (
-					<div className="pl-1">{renderProjects(host.projects)}</div>
+					<SidebarHostGroupProvider value={host.hostId}>
+						<div className="pl-1">{renderProjects(host.projects)}</div>
+					</SidebarHostGroupProvider>
 				)}
 			</div>
 		);

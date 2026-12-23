@@ -20,6 +20,7 @@ import { usePullRequestLinkPolicy } from "renderer/lib/clickPolicy";
 import { openPullRequestLink } from "renderer/lib/github/openPullRequestLink";
 import { DevFace } from "renderer/routes/_authenticated/_dashboard/chats/components/DevFace";
 import { useDashboardSidebarWorkspacePorts } from "renderer/routes/_authenticated/_dashboard/components/DashboardSidebar/providers/DashboardSidebarPortsProvider";
+import { useSidebarHostGroupId } from "renderer/routes/_authenticated/_dashboard/components/DashboardSidebar/providers/SidebarHostGroupProvider";
 import { navigateToWorkspace } from "renderer/routes/_authenticated/_dashboard/utils/workspace-navigation";
 import { ProjectThumbnail } from "renderer/routes/_authenticated/components/ProjectThumbnail";
 import { getStatusTooltip } from "renderer/screens/main/components/StatusIndicator";
@@ -139,11 +140,17 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 		const creationStatusText = isPending ? t({ message: "Creating…" }) : null;
 		const isCloudWorkspace = hostType === "cloud";
 		const boxPressure = useBoxPressure(isCloudWorkspace ? workspace.id : null);
-		const closeLabel = t({ message: "Archive workspace" });
-		const archiveLabel = "归档";
+		const archiveLabel = isCloudWorkspace
+			? t({ message: "Archive workspace" })
+			: "归档";
 		// The slot stays the PR's button whatever glyph precedence puts in it,
 		// so a working row's PR is one click away, as before.
 		const showsPullRequest = !isPending && pullRequest !== null;
+		const headerHostId = useSidebarHostGroupId();
+		const headerNamesHost =
+			!isCloudWorkspace &&
+			hostIsOnline !== false &&
+			headerHostId === workspace.hostId;
 		const inlinePortsEnabled = useInlineWorkspacePortsEnabled();
 		const portGroup = useDashboardSidebarWorkspacePorts(workspace.id);
 		const ports =
@@ -316,14 +323,6 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 							<div className="flex min-w-0 items-center">
 								<WorkspaceNameMarquee
 									name={name || branch}
-									prefix={
-										pinnedContext
-											? (pinnedContext.projectName ??
-												t({
-													message: "Session",
-												}))
-											: undefined
-									}
 									forceActive={isFocused}
 									className={cn(
 										"min-w-0 text-[13px] leading-tight transition-colors",
@@ -377,7 +376,7 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 										<DashboardSidebarOpenCloudHostGlyph
 											workspaceId={workspace.id}
 										/>
-									) : (
+									) : headerNamesHost ? null : (
 										<DashboardSidebarWorkspaceHostGlyph
 											hostType={hostType}
 											hostIsOnline={hostIsOnline}
@@ -395,42 +394,14 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 												{shortcutLabel}
 											</span>
 										)}
-										{!isCloudWorkspace && (
-											<Tooltip delayDuration={300}>
-												<TooltipTrigger asChild>
-													<button
-														type="button"
-														onClick={(event) => {
-															event.stopPropagation();
-															onRemoveFromSidebarClick();
-														}}
-														onKeyDown={(event) => {
-															if (
-																event.key === "Enter" ||
-																event.key === " " ||
-																event.key === "Spacebar"
-															) {
-																event.stopPropagation();
-															}
-														}}
-														className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
-														aria-label={archiveLabel}
-													>
-														<LuArchive className="size-3.5" />
-													</button>
-												</TooltipTrigger>
-												<TooltipContent side="top">
-													{archiveLabel}
-												</TooltipContent>
-											</Tooltip>
-										)}
 										<Tooltip delayDuration={300}>
 											<TooltipTrigger asChild>
 												<button
 													type="button"
 													onClick={(event) => {
 														event.stopPropagation();
-														onCloseWorkspaceClick();
+														if (isCloudWorkspace) onCloseWorkspaceClick();
+														else onRemoveFromSidebarClick();
 													}}
 													onKeyDown={(event) => {
 														if (
@@ -442,16 +413,20 @@ export const DashboardSidebarExpandedWorkspaceRow = forwardRef<
 														}
 													}}
 													className="flex size-5 items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
-													aria-label={closeLabel}
+													aria-label={archiveLabel}
 												>
 													<LuArchive className="size-3.5" />
 												</button>
 											</TooltipTrigger>
 											<TooltipContent side="top">
-												<HotkeyLabel
-													label={closeLabel}
-													id={isActive ? "CLOSE_WORKSPACE" : undefined}
-												/>
+												{isCloudWorkspace ? (
+													<HotkeyLabel
+														label={archiveLabel}
+														id={isActive ? "CLOSE_WORKSPACE" : undefined}
+													/>
+												) : (
+													archiveLabel
+												)}
 											</TooltipContent>
 										</Tooltip>
 									</div>

@@ -88,7 +88,7 @@ for (const { kind, isLocalWorkspace, isCloudWorkspace } of KINDS) {
 
 	test(`Delete… is ${isCloudWorkspace ? "hidden" : "shown"} on a ${kind} workspace`, async () => {
 		openMenu({ isLocalWorkspace, isCloudWorkspace });
-		await screen.findByText("Archive");
+		await screen.findByText(isCloudWorkspace ? "Archive" : "归档并停止终端");
 		expect(screen.queryByText("Delete…") !== null).toBe(!isCloudWorkspace);
 	});
 }
