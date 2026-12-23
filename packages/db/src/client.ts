@@ -10,7 +10,7 @@ import * as schema from "./schema";
 config({ path: ".env", quiet: true });
 
 if (isLocalProxy(env.DATABASE_URL)) {
-	configureLocalProxy();
+	configureLocalProxy(env.DATABASE_URL);
 }
 
 const sql = neon(env.DATABASE_URL);
