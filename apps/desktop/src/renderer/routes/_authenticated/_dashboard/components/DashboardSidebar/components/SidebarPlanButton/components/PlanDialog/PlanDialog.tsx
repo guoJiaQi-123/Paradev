@@ -121,14 +121,14 @@ export function PlanDialog({
 			<DialogContent
 				showCloseButton={false}
 				onOpenAutoFocus={(event) => event.preventDefault()}
-				className="flex h-[min(640px,85vh)] flex-col gap-0 overflow-hidden rounded-xl p-0 shadow-2xl sm:max-w-[820px]"
+				className="flex h-[min(920px,90vh)] flex-col gap-0 overflow-hidden rounded-xl p-0 shadow-2xl sm:max-w-[min(1200px,calc(100%-4rem))]"
 			>
 				<DialogDescription className="sr-only">
 					今天要推进的目标和今天的复盘
 				</DialogDescription>
 				<PlanDialogHeader date={date} plan={plan} onOpenPlan={openPlan} />
 				{plan ? (
-					<div className="min-h-0 flex-1 overflow-y-auto md:grid md:grid-cols-[minmax(0,1fr)_320px] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
+					<div className="min-h-0 flex-1 overflow-y-auto md:grid md:grid-cols-[minmax(0,1fr)_minmax(320px,38%)] md:grid-rows-[minmax(0,1fr)] md:overflow-hidden">
 						<TodayGoals
 							plan={plan}
 							busy={busy}

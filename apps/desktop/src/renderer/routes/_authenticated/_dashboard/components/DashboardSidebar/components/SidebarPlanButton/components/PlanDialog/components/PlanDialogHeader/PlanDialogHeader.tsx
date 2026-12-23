@@ -41,16 +41,16 @@ export function PlanDialogHeader({
 	const done = items.filter((item) => item.status === "done").length;
 	const hint = plan ? REVIEW_HINT[reviewState(plan.day.reviewNote)] : null;
 	return (
-		<div className="flex shrink-0 items-start justify-between gap-4 border-b px-6 pt-5 pb-4">
+		<div className="flex shrink-0 items-start justify-between gap-4 border-b px-8 pt-6 pb-5">
 			<div className="min-w-0 space-y-1.5">
-				<div className="text-[11px] font-medium text-muted-foreground">
+				<div className="text-xs font-medium text-muted-foreground">
 					计划与复盘 · 第 {week} 周
 				</div>
-				<DialogTitle className="text-xl font-semibold tracking-tight">
+				<DialogTitle className="text-2xl font-semibold tracking-tight">
 					{dayTitle(date)}
 				</DialogTitle>
 				{plan ? (
-					<div className="flex items-center gap-3 pt-0.5 text-xs">
+					<div className="flex items-center gap-3 pt-0.5 text-[13px]">
 						<FocusMeter items={items} activity={plan.activity.goals} />
 						<span className="tabular-nums text-muted-foreground">
 							{items.length === 0

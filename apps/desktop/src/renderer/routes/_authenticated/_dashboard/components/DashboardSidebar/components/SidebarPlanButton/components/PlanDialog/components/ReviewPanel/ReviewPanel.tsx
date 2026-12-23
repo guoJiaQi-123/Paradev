@@ -5,7 +5,7 @@ import type { TodayPlan } from "renderer/components/DailyPlan/hooks/useTodayPlan
 import { SECTION_LABEL_CLASS } from "../../constants";
 
 const FIELD_CLASS =
-	"min-h-[60px] resize-none bg-background/60 text-xs leading-relaxed md:text-xs";
+	"min-h-[72px] max-h-[220px] flex-1 resize-none bg-background/60 text-[13px] leading-relaxed md:text-[13px]";
 
 /** Today's review: what got done, drafted from the sessions, plus two optional notes. */
 export function ReviewPanel({
@@ -38,11 +38,11 @@ export function ReviewPanel({
 
 	return (
 		<aside className="flex flex-col border-t bg-foreground/[0.025] md:min-h-0 md:border-t-0 md:border-l">
-			<div className="flex-1 space-y-4 px-5 py-5 md:min-h-0 md:overflow-y-auto">
+			<div className="flex flex-1 flex-col gap-5 px-6 py-6 md:min-h-0 md:overflow-y-auto">
 				<div className={SECTION_LABEL_CLASS}>今日复盘</div>
 				{review ? (
 					<div className="space-y-3">
-						<div className="whitespace-pre-line wrap-anywhere text-xs leading-relaxed text-foreground/90">
+						<div className="whitespace-pre-line wrap-anywhere text-[13px] leading-relaxed text-foreground/90">
 							{review}
 						</div>
 						<div className="text-[11px] text-emerald-700 dark:text-emerald-400">
@@ -52,8 +52,8 @@ export function ReviewPanel({
 				) : (
 					<>
 						<div className="space-y-1.5">
-							<div className="flex items-baseline justify-between gap-2 text-xs">
-								<span className="text-foreground/90">做了什么</span>
+							<div className="flex items-baseline justify-between gap-2 text-[13px]">
+								<span className="font-medium text-foreground/90">做了什么</span>
 								{draft.length > 0 ? (
 									<span className="text-[11px] text-muted-foreground/60">
 										按今天的会话整理
@@ -61,13 +61,13 @@ export function ReviewPanel({
 								) : null}
 							</div>
 							{draft.length > 0 ? (
-								<ul className="space-y-1">
+								<ul className="space-y-1.5">
 									{draft.map((line) => (
 										<li
 											key={line}
-											className="flex gap-2 text-xs leading-relaxed text-muted-foreground"
+											className="flex gap-2 text-[13px] leading-relaxed text-muted-foreground"
 										>
-											<span className="mt-[7px] size-1 shrink-0 rounded-full bg-emerald-400/70" />
+											<span className="mt-2 size-1 shrink-0 rounded-full bg-emerald-400/70" />
 											<span className="min-w-0 wrap-anywhere">
 												{line.replace(/^- /, "")}
 											</span>
@@ -80,10 +80,10 @@ export function ReviewPanel({
 								</div>
 							)}
 						</div>
-						<div className="space-y-1.5">
+						<div className="flex max-h-[248px] shrink-0 grow flex-col gap-1.5">
 							<label
 								htmlFor={`${fieldId}-learned`}
-								className="block text-xs text-foreground/90"
+								className="block text-[13px] font-medium text-foreground/90"
 							>
 								学到了
 							</label>
@@ -96,10 +96,10 @@ export function ReviewPanel({
 								onKeyDown={saveOnModEnter}
 							/>
 						</div>
-						<div className="space-y-1.5">
+						<div className="flex max-h-[248px] shrink-0 grow flex-col gap-1.5">
 							<label
 								htmlFor={`${fieldId}-next`}
-								className="block text-xs text-foreground/90"
+								className="block text-[13px] font-medium text-foreground/90"
 							>
 								下次改进
 							</label>
@@ -116,7 +116,7 @@ export function ReviewPanel({
 				)}
 			</div>
 			{review ? null : (
-				<div className="flex shrink-0 items-center justify-between gap-3 border-t px-5 py-3">
+				<div className="flex shrink-0 items-center justify-between gap-3 border-t px-6 py-3.5">
 					<span className="text-[11px] text-muted-foreground/70">
 						也会写进成长日志
 					</span>

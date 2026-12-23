@@ -1,4 +1,5 @@
 import { cn } from "@superset/ui/utils";
+import { useState } from "react";
 import { LuFolder, LuUnlink } from "react-icons/lu";
 import type { PlanSessionLine } from "renderer/components/DailyPlan/types";
 import {
@@ -54,10 +55,11 @@ export function GoalWorkspaceRow({
 	const { name, projectName, group, presence, sessions } = workspace;
 	const status =
 		presence === "live" && workspace.status ? STATUS[workspace.status] : null;
-	const hidden = sessions.length - SHOWN_SESSIONS;
+	const [showAll, setShowAll] = useState(false);
+	const hidden = showAll ? 0 : sessions.length - SHOWN_SESSIONS;
 	return (
 		<li>
-			<div className="group/workspace relative -ml-1.5 rounded-md transition-colors focus-within:bg-fill-hover hover:bg-fill-hover">
+			<div className="group/workspace relative -mx-1.5 rounded-md transition-colors focus-within:bg-fill-hover hover:bg-fill-hover">
 				<button
 					type="button"
 					disabled={presence === "gone"}
@@ -65,7 +67,7 @@ export function GoalWorkspaceRow({
 					title={[name, projectName, group && `来自分组「${group}」`]
 						.filter(Boolean)
 						.join(" · ")}
-					className="flex w-full min-w-0 items-center gap-2 rounded-md py-1 pr-7 pl-1.5 text-left text-xs disabled:cursor-default"
+					className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[13px] disabled:cursor-default"
 				>
 					<span
 						className={cn(
@@ -92,8 +94,10 @@ export function GoalWorkspaceRow({
 					</span>
 					<span
 						className={cn(
-							"ml-auto shrink-0 pl-2 text-[11px] tabular-nums",
+							"ml-auto shrink-0 pl-2 text-xs tabular-nums",
 							status?.className ?? "text-muted-foreground/70",
+							!group &&
+								"group-hover/workspace:invisible group-has-[[data-unlink]:focus-visible]/workspace:invisible",
 						)}
 					>
 						{status?.text ?? quietText(workspace)}
@@ -106,6 +110,7 @@ export function GoalWorkspaceRow({
 						onClick={onUnlink}
 						aria-label={`解除关联「${name}」`}
 						title="解除关联"
+						data-unlink
 						className="absolute top-1/2 right-1 flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/workspace:opacity-100"
 					>
 						<LuUnlink className="size-3" />
@@ -113,27 +118,35 @@ export function GoalWorkspaceRow({
 				)}
 			</div>
 			{sessions.length > 0 ? (
-				<ul className="ml-[2.5px] border-l border-border/70 pl-2.5">
-					{sessions.slice(0, SHOWN_SESSIONS).map((session) => (
-						<li key={session.terminalId}>
+				<ul className="-mr-1.5 ml-[2.5px] border-l border-border/70 pl-2.5">
+					{(showAll ? sessions : sessions.slice(0, SHOWN_SESSIONS)).map(
+						(session) => (
+							<li key={session.terminalId}>
+								<button
+									type="button"
+									onClick={() => onOpen(session)}
+									title={`打开会话「${session.title}」`}
+									className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-0.5 text-left text-xs text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
+								>
+									<span className="min-w-0 truncate">{session.title}</span>
+									{session.turns > 0 && sessions.length > 1 ? (
+										<span className="ml-auto shrink-0 tabular-nums text-muted-foreground/60">
+											{session.turns} 轮
+										</span>
+									) : null}
+								</button>
+							</li>
+						),
+					)}
+					{hidden > 0 ? (
+						<li>
 							<button
 								type="button"
-								onClick={() => onOpen(session)}
-								title={`打开会话「${session.title}」`}
-								className="flex w-full min-w-0 items-center gap-2 rounded-md py-0.5 pr-7 pl-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:bg-fill-hover hover:text-foreground"
+								onClick={() => setShowAll(true)}
+								className="rounded px-1.5 py-0.5 text-xs text-muted-foreground/70 transition-colors hover:text-foreground"
 							>
-								<span className="min-w-0 truncate">{session.title}</span>
-								{session.turns > 0 && sessions.length > 1 ? (
-									<span className="ml-auto shrink-0 tabular-nums text-muted-foreground/60">
-										{session.turns} 轮
-									</span>
-								) : null}
+								还有 {hidden} 个会话
 							</button>
-						</li>
-					))}
-					{hidden > 0 ? (
-						<li className="px-1.5 text-[11px] text-muted-foreground/60">
-							还有 {hidden} 个会话
 						</li>
 					) : null}
 				</ul>

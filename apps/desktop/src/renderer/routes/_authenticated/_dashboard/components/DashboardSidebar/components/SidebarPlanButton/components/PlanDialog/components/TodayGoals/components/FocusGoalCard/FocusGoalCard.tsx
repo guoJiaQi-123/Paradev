@@ -51,7 +51,7 @@ export function FocusGoalCard({
 	return (
 		<div
 			className={cn(
-				"group flex items-start gap-3 rounded-lg border px-3 py-2.5 transition-colors",
+				"group flex items-start gap-3 rounded-lg border px-4 py-3 transition-colors",
 				done
 					? "border-emerald-500/20 bg-emerald-500/[0.04]"
 					: "border-border/60",
@@ -64,7 +64,7 @@ export function FocusGoalCard({
 				disabled={disabled}
 				onClick={onToggleDone}
 				className={cn(
-					"mt-px flex size-4 shrink-0 items-center justify-center rounded border transition-colors disabled:opacity-50",
+					"mt-0.5 flex size-4 shrink-0 items-center justify-center rounded border transition-colors disabled:opacity-50",
 					done
 						? "border-emerald-500 bg-emerald-500 text-white"
 						: "border-muted-foreground/50 hover:border-foreground",
@@ -73,10 +73,10 @@ export function FocusGoalCard({
 				{done ? <LuCheck className="size-3" /> : null}
 			</button>
 			<div className="min-w-0 flex-1">
-				<div className="flex items-center gap-2">
+				<div className="flex items-start gap-2 [&>:not(:first-child)]:mt-px">
 					<span
 						className={cn(
-							"min-w-0 flex-1 truncate text-[13px] font-medium text-foreground",
+							"line-clamp-2 min-w-0 flex-1 text-sm font-medium text-foreground",
 							done &&
 								"font-normal text-muted-foreground line-through decoration-muted-foreground/50",
 						)}
@@ -89,16 +89,6 @@ export function FocusGoalCard({
 							子任务 {subtasks.done}/{subtasks.total}
 						</span>
 					) : null}
-					<span
-						title={priority.label}
-						className={cn(
-							"shrink-0 rounded border px-1 text-[10px] font-medium leading-4",
-							priority.badgeClass,
-							done && "opacity-50",
-						)}
-					>
-						{item.priority}
-					</span>
 					{workspaces.length > 0 ? (
 						<LinkWorkspaceMenu {...linking}>
 							<button
@@ -111,9 +101,7 @@ export function FocusGoalCard({
 								<LuLink className="size-3" />
 							</button>
 						</LinkWorkspaceMenu>
-					) : (
-						<span className="size-5 shrink-0" />
-					)}
+					) : null}
 					{item.recurringId ? (
 						<span
 							title={item.source || "周期任务"}
@@ -146,9 +134,19 @@ export function FocusGoalCard({
 							</DropdownMenuContent>
 						</DropdownMenu>
 					)}
+					<span
+						title={priority.label}
+						className={cn(
+							"shrink-0 rounded border px-1 text-[10px] font-medium leading-4",
+							priority.badgeClass,
+							done && "opacity-50",
+						)}
+					>
+						{item.priority}
+					</span>
 				</div>
 				{workspaces.length > 0 ? (
-					<ul className="mt-1.5 space-y-0.5">
+					<ul className="mt-2 space-y-1">
 						{(showAll ? workspaces : workspaces.slice(0, SHOWN)).map(
 							(workspace) => (
 								<GoalWorkspaceRow

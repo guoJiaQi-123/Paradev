@@ -73,7 +73,7 @@ export function TodayGoals({
 	}));
 
 	return (
-		<div className="space-y-5 px-6 py-5 md:min-h-0 md:overflow-y-auto">
+		<div className="space-y-6 px-8 py-6 md:min-h-0 md:overflow-y-auto">
 			{uncarried > 0 || plan.longRunning.length > 0 ? (
 				<div className="space-y-2">
 					{uncarried > 0 ? (
