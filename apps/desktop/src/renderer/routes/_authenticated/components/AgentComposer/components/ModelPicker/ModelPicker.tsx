@@ -15,9 +15,8 @@ import {
 	DropdownMenuTrigger,
 } from "@superset/ui/dropdown-menu";
 import { cn } from "@superset/ui/utils";
-import { useNavigate } from "@tanstack/react-router";
 import { Settings2 } from "lucide-react";
-import { type KeyboardEvent, useMemo, useRef } from "react";
+import { type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { LuBrain, LuCheck, LuChevronDown, LuZap } from "react-icons/lu";
 import {
 	getPresetIcon,
@@ -34,6 +33,7 @@ import { useOptimisticSelections } from "../../hooks/useOptimisticSelections";
 import { currentLabel } from "../../utils/configOptionLabels";
 import { fastOption, thinkingOption } from "../../utils/toggleOption";
 import { EffortSliderCard } from "./components/EffortSliderCard";
+import { ModelDisplayDialog } from "./components/ModelDisplayDialog";
 import { ModelPanel } from "./components/ModelPanel";
 import type { AgentSwitcher } from "./types";
 
@@ -65,11 +65,11 @@ export function ModelPicker({
 	open,
 }: ModelPickerProps) {
 	const { t } = useLingui();
-	const navigate = useNavigate();
+	const [settingsAgentId, setSettingsAgentId] = useState<string>();
 	const searchRef = useRef<HTMLInputElement>(null);
 	const settingsRef = useRef<HTMLDivElement>(null);
 	const isDark = useIsDarkTheme();
-	// Settings → Agents → 模型显示: hidden models out, aliases on.
+	// 模型显示: hidden models out, aliases on.
 	const display = useModelDisplay();
 	const rawCurrentAgent = rawAgentSwitcher?.agents.find(
 		(agent) => agent.presetId === rawAgentSwitcher.currentPresetId,
@@ -199,7 +199,7 @@ export function ModelPicker({
 		}
 	};
 
-	return (
+	const menu = (
 		<DropdownMenu onOpenChange={onOpenChange} open={open}>
 			<DropdownMenuTrigger asChild>
 				<button
@@ -281,15 +281,7 @@ export function ModelPicker({
 						onLeave={settings.length > 0 ? leavePanel : undefined}
 						onOpenSettings={(agentId) => {
 							onOpenChange(false);
-							const id = agentId ?? displayPresetId;
-							if (id) {
-								void navigate({
-									to: "/settings/agents/$agentId",
-									params: { agentId: id },
-								});
-							} else {
-								void navigate({ to: "/settings/agents" });
-							}
+							setSettingsAgentId(agentId ?? displayPresetId);
 						}}
 						onPick={(modelId) => {
 							if (model) pick(model, modelId);
@@ -352,5 +344,22 @@ export function ModelPicker({
 				) : null}
 			</DropdownMenuContent>
 		</DropdownMenu>
+	);
+	return (
+		<>
+			{menu}
+			{settingsAgentId ? (
+				<ModelDisplayDialog
+					presetId={settingsAgentId}
+					agentLabel={
+						agentSwitcher?.agents.find(
+							(agent) =>
+								(agent.displayPresetId ?? agent.presetId) === settingsAgentId,
+						)?.label
+					}
+					onClose={() => setSettingsAgentId(undefined)}
+				/>
+			) : null}
+		</>
 	);
 }
