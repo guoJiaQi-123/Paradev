@@ -94,7 +94,14 @@ export const DisplaySettings: Story = {
 			await screen.findByRole("button", { name: "模型设置" }),
 		);
 		const dialog = await screen.findByRole("dialog");
+		// The closing menu gives focus back to its trigger, which must not close the dialog.
+		await waitFor(() =>
+			expect(document.querySelector('[role="menu"]')).toBeNull(),
+		);
 		await expect(dialog).toHaveTextContent("显示 6 / 7");
+		await expect(screen.getByLabelText("搜索模型")).toHaveFocus();
+		await userEvent.keyboard("glm");
+		await expect(screen.getAllByRole("switch")).toHaveLength(1);
 		await userEvent.keyboard("{Escape}");
 		await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 		await expect(document.body.style.pointerEvents).not.toBe("none");

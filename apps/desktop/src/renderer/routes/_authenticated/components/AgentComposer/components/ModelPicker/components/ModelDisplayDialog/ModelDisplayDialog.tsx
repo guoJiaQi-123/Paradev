@@ -18,11 +18,8 @@ export function ModelDisplayDialog({
 	onClose: () => void;
 }) {
 	return (
-		<Dialog open onOpenChange={(open) => !open && onClose()}>
-			<DialogContent
-				onOpenAutoFocus={(event) => event.preventDefault()}
-				className="flex max-h-[min(720px,85vh)] flex-col sm:max-w-2xl"
-			>
+		<Dialog modal open onOpenChange={(open) => !open && onClose()}>
+			<DialogContent className="flex max-h-[min(720px,85vh)] flex-col sm:max-w-2xl">
 				<DialogHeader>
 					<DialogTitle>
 						{agentLabel ? `${agentLabel} 模型显示` : "模型显示"}
