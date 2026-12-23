@@ -9,7 +9,7 @@ import {
 	seatLicensePlan,
 	seatPriceOf,
 } from "@superset/shared/billing";
-import { autumnRest } from "../../../autumn";
+import { autumnRest, hasAutumnAccount } from "../../../autumn";
 import { LEGACY_CLIENT_PLAN_IDS } from "../legacy/plan-ids";
 import { billingRedis } from "./redis";
 
@@ -84,6 +84,7 @@ export async function catalogAutumnPlans(): Promise<AutumnCatalogPlan[]> {
 
 /** The price per GB-hour for an organization with no plan of its own. */
 export async function listRatePerGbHour(): Promise<number | null> {
+	if (!hasAutumnAccount) return null;
 	return lineupRatePerGbHour(planCatalogFromAutumn(await catalogAutumnPlans()));
 }
 

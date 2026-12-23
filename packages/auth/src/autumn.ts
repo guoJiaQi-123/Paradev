@@ -11,6 +11,9 @@ export const autumnClient = new Autumn({
 
 export const billingUsesAutumn = env.BILLING_PROVIDER === "autumn";
 
+/** A private server has no Autumn account, so each lookup would only time out. */
+export const hasAutumnAccount = env.PRIVATE_SERVER !== "1";
+
 /** Calls Autumn's REST API for what the pinned SDK does not model yet (plan licenses, license pools). */
 export async function autumnRest<T>(
 	path: string,
