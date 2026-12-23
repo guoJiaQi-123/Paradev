@@ -1,5 +1,6 @@
 import { EventEmitter } from "node:events";
-import { statfsSync } from "node:fs";
+import { existsSync, statfsSync } from "node:fs";
+import { join } from "node:path";
 import { msg } from "@lingui/core/macro";
 import * as Sentry from "@sentry/electron/main";
 import { i18n } from "@superset/i18n";
@@ -145,6 +146,11 @@ function releaseDownloadPromise(result: UpdateCheckResult | null): void {
 function isUpdateCheckDisabledByEnvironment(): boolean {
 	return PLATFORM.IS_MAC && process.env.DISABLE_UPDATE_CHECK !== undefined;
 }
+
+// `electron-builder --dir` writes no app-update.yml, and electron-updater cannot
+// download without it.
+const IS_SELF_BUILT =
+	app.isPackaged && !existsSync(join(process.resourcesPath, "app-update.yml"));
 
 let currentStatus: AutoUpdateStatus = AUTO_UPDATE_STATUS.IDLE;
 let currentVersion: string | undefined;
@@ -327,7 +333,11 @@ function showUpdateStagedDialog(): void {
 }
 
 export function checkForUpdates(): void {
-	if (env.NODE_ENV === "development" || !IS_AUTO_UPDATE_PLATFORM) {
+	if (
+		env.NODE_ENV === "development" ||
+		!IS_AUTO_UPDATE_PLATFORM ||
+		IS_SELF_BUILT
+	) {
 		return;
 	}
 	if (isUpdateCheckDisabledByEnvironment()) {
@@ -385,6 +395,15 @@ export function checkForUpdatesInteractive(): void {
 					message: "Auto-updates are only available on macOS and Linux.",
 				}),
 			),
+		});
+		return;
+	}
+
+	if (IS_SELF_BUILT) {
+		dialog.showMessageBox({
+			type: "info",
+			title: i18n._(msg({ message: "Updates" })),
+			message: "这是自己打包的版本，不走官方自动更新。",
 		});
 		return;
 	}
@@ -540,7 +559,11 @@ export function simulateError(): void {
 }
 
 export function setupAutoUpdater(): void {
-	if (env.NODE_ENV === "development" || !IS_AUTO_UPDATE_PLATFORM) {
+	if (
+		env.NODE_ENV === "development" ||
+		!IS_AUTO_UPDATE_PLATFORM ||
+		IS_SELF_BUILT
+	) {
 		return;
 	}
 
