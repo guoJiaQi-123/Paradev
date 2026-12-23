@@ -1,5 +1,6 @@
 import type { MachineSize, PlanTier } from "@superset/shared/billing";
 import { AutumnError } from "autumn-js";
+import { env } from "../../../env";
 import { billingFromCustomer, type OrganizationBilling } from "./billing-state";
 import { seatLicenseFor } from "./catalog";
 import { getAutumnCustomer } from "./customer";
@@ -115,9 +116,14 @@ async function fetchBilling(
 	}
 }
 
+/** A private server has no Autumn account, so each lookup would only time out. */
+const HAS_AUTUMN = env.PRIVATE_SERVER !== "1";
+
 export async function organizationBilling(
 	organizationId: string,
+	hasAutumn = HAS_AUTUMN,
 ): Promise<OrganizationBilling> {
+	if (!hasAutumn) return FREE;
 	const cached = memory.get(organizationId);
 	if (cached && cached.expiresAt > Date.now()) return cached.value;
 	const shared = await readShared(sharedKey(organizationId));
@@ -206,6 +212,7 @@ export interface MemberLimits extends SeatCaps {
 export async function memberLimitsFromAutumn(
 	organizationId: string,
 ): Promise<MemberLimits | null> {
+	if (!HAS_AUTUMN) return null;
 	try {
 		const { tier, seatLimit, scheduledSeatLimit } =
 			await fetchAndStoreBilling(organizationId);

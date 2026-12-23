@@ -71,6 +71,19 @@ test("an outage with no last known plan reads as free", async () => {
 	}
 });
 
+test("a server without Autumn reads as free and asks nobody", async () => {
+	const fetchSpy = autumnDownWithLastKnown(PRO);
+	try {
+		expect(await organizationBilling("org-private", false)).toMatchObject({
+			tier: "free",
+			cloudAccess: false,
+		});
+		expect(fetchSpy).not.toHaveBeenCalled();
+	} finally {
+		fetchSpy.mockRestore();
+	}
+});
+
 test("an outage keeps the last known plan as it was read, limits included", async () => {
 	const fetchSpy = autumnDownWithLastKnown(PRO);
 	try {
